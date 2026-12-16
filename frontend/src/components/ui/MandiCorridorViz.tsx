@@ -46,14 +46,14 @@ export const MandiCorridorViz: React.FC<MandiCorridorVizProps> = ({
           </div>
           <p className="text-xs text-ink-muted mt-0.5">{subtitle}</p>
         </div>
-        <span className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-canopy-soft text-canopy dark:text-canopy-bright border border-canopy/20 self-start sm:self-auto">
+        <span className="text-xs font-mono font-semibold text-canopy dark:text-canopy-bright self-start sm:self-auto">
           {commodityLabel}
         </span>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
         {/* Interactive Market Arc Topology Canvas */}
-        <div className="lg:col-span-7 rounded-xl bg-surface-subtle/70 border border-line p-3 overflow-hidden">
+        <div className="lg:col-span-7 rounded-xl bg-surface-subtle/60 p-3 overflow-hidden">
           <svg
             viewBox={`0 0 ${svgW} ${svgH}`}
             className="w-full h-auto block select-none"
@@ -185,9 +185,9 @@ export const MandiCorridorViz: React.FC<MandiCorridorVizProps> = ({
           </svg>
         </div>
 
-        {/* Interactive Node Delta Chips */}
-        <div className="lg:col-span-5 space-y-2.5">
-          <div className="p-3.5 rounded-xl bg-canopy-soft border border-canopy/25 flex items-center justify-between gap-2">
+        {/* Interactive Node Delta List */}
+        <div className="lg:col-span-5 space-y-2">
+          <div className="p-3 rounded-xl bg-canopy-soft flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Trophy weight="fill" className="w-4 h-4 text-canopy dark:text-canopy-bright shrink-0" />
               <div className="min-w-0">
@@ -200,7 +200,7 @@ export const MandiCorridorViz: React.FC<MandiCorridorVizProps> = ({
             </span>
           </div>
 
-          <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+          <div className="divide-y divide-line max-h-40 overflow-y-auto pr-1">
             {peers.map((peer) => {
               const delta = bestRecord.modalPrice - peer.modalPrice;
               const isHighlighted = hoveredId === peer.id;
@@ -212,17 +212,15 @@ export const MandiCorridorViz: React.FC<MandiCorridorVizProps> = ({
                   onMouseLeave={() => setHoveredId(null)}
                   onFocus={() => setHoveredId(peer.id)}
                   onBlur={() => setHoveredId(null)}
-                  className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                    isHighlighted
-                      ? 'bg-saffron-soft border-saffron/40'
-                      : 'bg-surface-subtle/70 border-line hover:border-line-strong'
+                  className={`w-full min-h-[42px] px-2.5 py-2 rounded-lg text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                    isHighlighted ? 'bg-saffron-soft' : 'hover:bg-surface-subtle/70'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <MapPin weight="duotone" className="w-3.5 h-3.5 text-saffron shrink-0" />
                     <span className="text-xs font-medium text-ink truncate">{getMandiLabel(peer)}</span>
                   </div>
-                  <div className="text-right font-mono tnum text-[11px] shrink-0">
+                  <div className="text-right font-mono tnum text-xs shrink-0">
                     <span className="text-ink font-semibold">
                       ₹{peer.modalPrice.toLocaleString('en-IN')}
                     </span>{' '}

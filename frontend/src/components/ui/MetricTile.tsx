@@ -50,21 +50,16 @@ export const MetricTile: React.FC<MetricTileProps> = ({
   return (
     <div
       className={cn(
-        'rounded-2xl border p-4 sm:p-5 transition-all duration-200 hover:border-line-strong shadow-subtle',
+        'rounded-2xl border p-4 sm:p-5 transition-colors duration-150 hover:border-line-strong shadow-subtle',
         containerTheme,
         className
       )}
     >
-      <div className="flex items-center justify-between gap-2 mb-2.5">
-        <span className="text-[11px] font-semibold text-ink-muted uppercase tracking-wider truncate">
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <span className="text-xs font-semibold text-ink-muted truncate">
           {label}
         </span>
-        {badge && (
-          <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-surface border border-line text-ink-muted font-mono shrink-0">
-            {badge}
-          </span>
-        )}
-        {icon && !badge && <div className="text-canopy dark:text-canopy-bright shrink-0">{icon}</div>}
+        {icon && <div className="text-canopy dark:text-canopy-bright shrink-0">{icon}</div>}
       </div>
 
       <div className="flex items-baseline flex-wrap gap-x-1.5">
@@ -83,7 +78,13 @@ export const MetricTile: React.FC<MetricTileProps> = ({
         {unit && <span className="text-xs font-medium text-ink-muted">{unit}</span>}
       </div>
 
-      {subtext && <p className="mt-1.5 text-xs text-ink-muted leading-relaxed">{subtext}</p>}
+      {(badge || subtext) && (
+        <p className="mt-1.5 text-xs text-ink-muted leading-relaxed truncate">
+          {badge && <span className="font-medium text-ink">{badge}</span>}
+          {badge && subtext && <span className="mx-1.5 text-ink-subtle">·</span>}
+          {subtext}
+        </p>
+      )}
     </div>
   );
 };

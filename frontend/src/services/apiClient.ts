@@ -13,7 +13,29 @@ import {
   ApiError,
 } from '../types';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+export function resolveApiBaseUrl(): string {
+  const configured = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (!configured) return '';
+
+  if (typeof window !== 'undefined') {
+    try {
+      const parsed = new URL(configured, window.location.origin);
+      const isLoopbackTarget =
+        parsed.hostname === 'localhost' ||
+        parsed.hostname === '127.0.0.1' ||
+        parsed.hostname === '0.0.0.0';
+      if (isLoopbackTarget && parsed.host !== window.location.host) {
+        return '';
+      }
+    } catch {
+      return '';
+    }
+  }
+
+  return configured;
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
 
 class ApiClientError extends Error {
   status: number;
@@ -78,9 +100,12 @@ export const api = {
     fetchJson<Commodity>(`/api/v1/commodities/${encodeURIComponent(code)}`),
 
   // Mandis
-  getMandis: (state?: string): Promise<Mandi[]> => {
-    const query = state ? `?state=${encodeURIComponent(state)}` : '';
-    return fetchJson<Mandi[]>(`/api/v1/mandis${query}`);
+  getMandis: (state?: string, search?: string): Promise<Mandi[]> => {
+    const params = new URLSearchParams();
+    if (state) params.set('state', state);
+    if (search) params.set('search', search);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return fetchJson<Mandi[]>(`/api/v1/mandis${qs}`);
   },
 
   getMandiByCode: (code: string): Promise<Mandi> =>
@@ -96,6 +121,7 @@ export const api = {
       variety?: string;
       provenanceType?: string;
       priceDate?: string;
+      search?: string;
       page?: number;
       size?: number;
     },
@@ -108,6 +134,7 @@ export const api = {
     if (filters?.variety) params.set('variety', filters.variety);
     if (filters?.provenanceType) params.set('provenanceType', filters.provenanceType);
     if (filters?.priceDate) params.set('priceDate', filters.priceDate);
+    if (filters?.search) params.set('search', filters.search);
     if (filters?.page !== undefined) params.set('page', String(filters.page));
     if (filters?.size !== undefined) params.set('size', String(filters.size));
     const qs = params.toString() ? `?${params.toString()}` : '';

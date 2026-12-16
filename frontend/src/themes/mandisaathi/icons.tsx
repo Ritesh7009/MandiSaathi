@@ -17,6 +17,7 @@ import {
   Clock,
   Columns,
   Copy,
+  DotsSixVertical,
   DotsThree,
   EyeSlash,
   Funnel,
@@ -85,6 +86,7 @@ export const mandisaathiIcons: Record<IconName, IconEntry<never>> = {
   wrench: phosphorEntry(Wrench, 'regular'),
   stop: phosphorEntry(Stop, 'fill'),
   microphone: phosphorEntry(Microphone, 'fill'),
+  drag: phosphorEntry(DotsSixVertical, 'bold'),
 };
 
 export default mandisaathiIcons;

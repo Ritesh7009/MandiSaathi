@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Language } from '../types';
+export type { Language };
 import {
   translations,
   COMMODITY_LOCALIZATIONS,

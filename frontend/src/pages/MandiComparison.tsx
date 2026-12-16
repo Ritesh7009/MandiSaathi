@@ -21,6 +21,7 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { api } from '../services/apiClient';
+import { useWebCmdPage } from '../services/webcmdBridge';
 import { MetricTile } from '../components/ui/MetricTile';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
@@ -31,7 +32,6 @@ import { renderProvenanceBadge } from './PriceIntelligence';
 import {
   Scales,
   Grains,
-  MapPin,
   Trophy,
   ArrowsLeftRight,
   Check,
@@ -46,17 +46,29 @@ type CompareTableRow = PriceRecord & Record<string, unknown>;
 export const MandiComparison: React.FC = () => {
   const { language, t, getCommodityName, getMandiName } = useLanguage();
   const { theme } = useTheme();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [selectedCommodity, setSelectedCommodity] = useState<string>('WHEAT');
-  const [selectedVariety, setSelectedVariety] = useState<string>('');
-  const [selectedMandis, setSelectedMandis] = useState<string[]>([
-    'KHANNA_PB',
-    'SIRSA_HR',
-    'KARNAL_HR',
-  ]);
-  const [transportRatePerQtl, setTransportRatePerQtl] = useState<number>(35);
-  const [isCustomTransport, setIsCustomTransport] = useState<boolean>(false);
+  const [selectedCommodity, setSelectedCommodity] = useState<string>(
+    () => (searchParams.get('commodity') || 'WHEAT').toUpperCase()
+  );
+  const [selectedVariety, setSelectedVariety] = useState<string>(() => searchParams.get('variety') || '');
+  const [selectedMandis, setSelectedMandis] = useState<string[]>(() => {
+    const param = searchParams.get('mandis');
+    if (param) {
+      const parsed = param
+        .split(',')
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean)
+        .slice(0, 6);
+      if (parsed.length >= 2) return parsed;
+    }
+    return ['KHANNA_PB', 'SIRSA_HR', 'KARNAL_HR'];
+  });
+  const [transportRatePerQtl, setTransportRatePerQtl] = useState<number>(() => {
+    const raw = Number(searchParams.get('freight'));
+    return Number.isFinite(raw) && raw >= 0 ? raw : 35;
+  });
+  const [isCustomTransport, setIsCustomTransport] = useState<boolean>(() => Boolean(searchParams.get('freight')));
   const [mandiSearchQuery, setMandiSearchQuery] = useState<string>('');
   const [zoomChartAxis, setZoomChartAxis] = useState<boolean>(true);
 
@@ -96,18 +108,57 @@ export const MandiComparison: React.FC = () => {
     staleTime: 120000,
   });
 
+  const [showActiveOnly, setShowActiveOnly] = useState<boolean>(false);
+
+  // Discover mandis actively reporting selectedCommodity so switching crops auto-selects valid markets
+  const { data: commodityActivePrices = [] } = useQuery({
+    queryKey: ['commodityActiveMandisForCompare', selectedCommodity],
+    queryFn: () => (selectedCommodity ? api.getPrices(selectedCommodity, undefined, { size: 100 }) : Promise.resolve([])),
+    staleTime: 60000,
+  });
+
+  const activeRateByMandi = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const rec of commodityActivePrices) {
+      if (!map.has(rec.mandiCode)) {
+        map.set(rec.mandiCode, rec.modalPrice);
+      }
+    }
+    return map;
+  }, [commodityActivePrices]);
+
+  useEffect(() => {
+    if (!commodityActivePrices.length) return;
+    const activeCodes = Array.from(new Set(commodityActivePrices.map((r) => r.mandiCode)));
+    if (activeCodes.length < 2) return;
+    setSelectedMandis((prev) => {
+      const overlap = prev.filter((code) => activeCodes.includes(code));
+      if (overlap.length >= 2) return prev;
+      return activeCodes.slice(0, Math.min(4, activeCodes.length));
+    });
+  }, [selectedCommodity, commodityActivePrices]);
+
   const filteredMandis = useMemo(() => {
-    if (!mandiSearchQuery.trim()) return mandis;
-    const q = mandiSearchQuery.toLowerCase();
-    return mandis.filter(
-      (m) =>
+    const q = mandiSearchQuery.trim().toLowerCase();
+    const base = mandis.filter((m) => {
+      if (showActiveOnly && !activeRateByMandi.has(m.code)) return false;
+      if (!q) return true;
+      return (
         m.nameEn.toLowerCase().includes(q) ||
         m.nameHi?.toLowerCase().includes(q) ||
         m.namePa?.toLowerCase().includes(q) ||
         m.district.toLowerCase().includes(q) ||
         m.state.toLowerCase().includes(q)
-    );
-  }, [mandis, mandiSearchQuery]);
+      );
+    });
+    // Always prioritize APMC mandis actively reporting the selected crop at the top
+    return [...base].sort((a, b) => {
+      const aActive = activeRateByMandi.has(a.code) ? 1 : 0;
+      const bActive = activeRateByMandi.has(b.code) ? 1 : 0;
+      if (aActive !== bActive) return bActive - aActive;
+      return (activeRateByMandi.get(b.code) || 0) - (activeRateByMandi.get(a.code) || 0);
+    });
+  }, [mandis, mandiSearchQuery, showActiveOnly, activeRateByMandi]);
 
   const {
     data: comparison,
@@ -177,6 +228,102 @@ export const MandiComparison: React.FC = () => {
     const upper = Math.ceil((hi + pad) / 10) * 10;
     return [lower, upper];
   }, [zoomChartAxis, chartData]);
+
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (selectedCommodity) next.set('commodity', selectedCommodity);
+    if (selectedMandis.length >= 2) next.set('mandis', selectedMandis.join(','));
+    if (selectedVariety) next.set('variety', selectedVariety);
+    if (transportRatePerQtl !== 35) next.set('freight', String(transportRatePerQtl));
+    if (next.toString() !== searchParams.toString()) {
+      setSearchParams(next, { replace: true });
+    }
+  }, [selectedCommodity, selectedMandis, selectedVariety, transportRatePerQtl, searchParams, setSearchParams]);
+
+  useWebCmdPage({
+    page: 'compare',
+    path: '/compare',
+    title: 'Mandi Comparison & Parity Solver',
+    state: {
+      selectedCommodity,
+      selectedVariety,
+      selectedMandis,
+      transportRatePerQtl,
+      analytics,
+      transportCalc,
+    },
+    selectors: {
+      commoditySelect: '[data-testid="compare-commodity-select"]',
+      varietySelect: '[data-testid="compare-variety-select"]',
+      mandiSearch: '[data-testid="compare-mandi-search"]',
+      activeOnlyToggle: '[data-testid="compare-active-only-toggle"]',
+      freightInput: '[data-testid="compare-freight-input"]',
+    },
+    tools: [
+      {
+        name: 'compare_mandi_prices',
+        description: 'Compare modal, min, and max prices for a commodity across 2 to 6 APMC mandis.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            commodity: { type: 'string', description: 'Commodity code e.g. WHEAT, CUMIN, COTTON' },
+            mandis: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'List of 2 to 6 mandi codes e.g. ["KHANNA_PB", "SIRSA_HR"]',
+            },
+            variety: { type: 'string' },
+          },
+          required: ['commodity'],
+        },
+        execute: async ({ commodity, mandis: requestedMandis, variety }) => {
+          const code = String(commodity || 'WHEAT').trim().toUpperCase();
+          const mandiCodes = Array.isArray(requestedMandis)
+            ? requestedMandis.map((m) => String(m).trim().toUpperCase()).filter(Boolean).slice(0, 6)
+            : selectedMandis;
+          setSelectedCommodity(code);
+          setSelectedVariety(typeof variety === 'string' ? variety : '');
+          if (mandiCodes.length >= 2) setSelectedMandis(mandiCodes);
+          const result = await api.comparePrices(
+            code,
+            mandiCodes.length >= 2 ? mandiCodes : selectedMandis,
+            typeof variety === 'string' && variety ? variety : undefined
+          );
+          return result as unknown as Record<string, unknown>;
+        },
+      },
+      {
+        name: 'set_transport_rate',
+        description: 'Update the transport cost per quintal (₹/Qtl) for the 50-quintal trolley net profit simulator.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            ratePerQtl: { type: 'number', description: 'Transport cost in INR per quintal (0–500).' },
+          },
+          required: ['ratePerQtl'],
+        },
+        execute: ({ ratePerQtl }) => {
+          const val = Math.max(0, Math.min(500, Number(ratePerQtl) || 0));
+          setTransportRatePerQtl(val);
+          setIsCustomTransport(val !== 35);
+          return { transportRatePerQtl: val };
+        },
+      },
+      {
+        name: 'get_comparison_analytics',
+        description: 'Return current comparison records, best mandi, spread, and 50-quintal net realization.',
+        inputSchema: { type: 'object', properties: {} },
+        annotations: { readOnlyHint: true },
+        execute: () => ({
+          selectedCommodity,
+          selectedMandis,
+          analytics,
+          transportCalc,
+          records: comparison?.records || [],
+        }),
+      },
+    ],
+  });
 
   const summaryText = useMemo(() => {
     if (!comparison) return '';
@@ -299,32 +446,68 @@ export const MandiComparison: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-ink tracking-tight">
-            {t('compareTitle')}
-          </h1>
-          <p className="text-xs sm:text-sm text-ink-muted mt-1 max-w-2xl leading-relaxed">
-            {t('compareSubtitle')}
-          </p>
-        </div>
-
-        <div className="inline-flex items-center space-x-2 text-xs font-medium bg-surface border border-line px-3.5 py-2 rounded-full text-ink-muted self-start sm:self-auto">
-          <ArrowsLeftRight weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright" />
-          <span>{t('compareMarketsCardTitle')}</span>
-        </div>
+      <section>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold text-ink tracking-tight">
+          {t('compareTitle')}
+        </h1>
+        <p className="text-xs sm:text-sm text-ink-muted mt-1 max-w-2xl leading-relaxed">
+          {t('compareSubtitle')}
+        </p>
       </section>
 
       {/* Commodity, Variety & Mandi Controls */}
       <section className="rounded-2xl border border-line bg-surface p-5 shadow-card space-y-5">
-        {/* Step 1: Commodity + Optional Variety */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-8 space-y-2">
-            <label className="block text-xs font-semibold text-ink-muted">
-              1. {t('pickCommodityToCompare')}
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {commodities.map((c) => {
+        {/* Step 1: Commodity + Optional Variety (Balanced single row + quick-pick strip) */}
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <div className="space-y-1.5">
+              <label htmlFor="compare-commodity-select" className="block text-xs font-semibold text-ink-muted">
+                1. {t('pickCommodityToCompare')} ({commodities.length})
+              </label>
+              <select
+                id="compare-commodity-select"
+                data-testid="compare-commodity-select"
+                value={selectedCommodity}
+                onChange={(e) => {
+                  setSelectedCommodity(e.target.value);
+                  setSelectedVariety('');
+                }}
+                className="w-full min-h-[44px] bg-surface-subtle border border-line rounded-xl px-3 py-2 text-xs font-semibold text-ink focus:outline-none focus:border-canopy-bright"
+              >
+                {commodities.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {getCommodityName(c.code, c.nameHi || c.nameEn)} ({c.category})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="compare-variety-select" className="block text-xs font-semibold text-ink-muted">
+                {ui.pickVariety}
+              </label>
+              <select
+                id="compare-variety-select"
+                data-testid="compare-variety-select"
+                value={selectedVariety}
+                onChange={(e) => setSelectedVariety(e.target.value)}
+                className="w-full min-h-[44px] bg-surface-subtle border border-line rounded-xl px-3 py-2 text-xs text-ink focus:outline-none focus:border-canopy-bright"
+              >
+                <option value="">{ui.allVarietiesAuto}</option>
+                {availableVarieties.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Compact 6 popular crops quick-tabs (full 45 crops remain in the selector above) */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
+            {commodities
+              .filter((c) => ['WHEAT', 'PADDY', 'MUSTARD', 'COTTON', 'CUMIN', 'ONION'].includes(c.code) || c.code === selectedCommodity)
+              .map((c) => {
                 const active = selectedCommodity === c.code;
                 return (
                   <button
@@ -334,9 +517,9 @@ export const MandiComparison: React.FC = () => {
                       setSelectedCommodity(c.code);
                       setSelectedVariety('');
                     }}
-                    className={`min-h-[44px] inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
+                    className={`min-h-[38px] inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
                       active
-                        ? 'bg-canopy text-white border-canopy shadow-subtle'
+                        ? 'bg-canopy text-white border-canopy'
                         : 'bg-surface-subtle text-ink border-line hover:border-canopy/35'
                     }`}
                   >
@@ -345,25 +528,6 @@ export const MandiComparison: React.FC = () => {
                   </button>
                 );
               })}
-            </div>
-          </div>
-
-          <div className="lg:col-span-4 space-y-2">
-            <label className="block text-xs font-semibold text-ink-muted">
-              {ui.pickVariety}
-            </label>
-            <select
-              value={selectedVariety}
-              onChange={(e) => setSelectedVariety(e.target.value)}
-              className="w-full min-h-[44px] bg-surface-subtle border border-line rounded-xl px-3 py-2 text-xs text-ink focus:outline-none focus:border-canopy-bright"
-            >
-              <option value="">{ui.allVarietiesAuto}</option>
-              {availableVarieties.map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
           </div>
         </div>
 
@@ -373,7 +537,25 @@ export const MandiComparison: React.FC = () => {
             <span className="text-xs font-semibold text-ink-muted">
               {ui.pickMandis} ({selectedMandis.length})
             </span>
-            <span className="text-[11px] font-mono text-ink-subtle">{ui.chooseLimit}</span>
+            <div className="flex items-center gap-2">
+              {activeRateByMandi.size > 0 && (
+                <button
+                  type="button"
+                  data-testid="compare-active-only-toggle"
+                  onClick={() => setShowActiveOnly((v) => !v)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
+                    showActiveOnly
+                      ? 'bg-canopy text-white border-canopy'
+                      : 'bg-surface-subtle text-ink-muted border-line hover:text-ink'
+                  }`}
+                >
+                  {showActiveOnly
+                    ? `Active for ${getCommodityName(selectedCommodity, selectedCommodity)} (${activeRateByMandi.size})`
+                    : `Show Active Only (${activeRateByMandi.size} of ${mandis.length})`}
+                </button>
+              )}
+              <span className="text-[11px] font-mono text-ink-subtle">{ui.chooseLimit}</span>
+            </div>
           </div>
 
           {selectedMandis.length > 0 && (
@@ -406,37 +588,51 @@ export const MandiComparison: React.FC = () => {
             </div>
           )}
 
-          <TextInput
-            label={ui.searchPlaceholder}
-            isLabelHidden
-            placeholder={ui.searchPlaceholder}
-            value={mandiSearchQuery}
-            onChange={setMandiSearchQuery}
-            startIcon={<MagnifyingGlass weight="bold" className="w-4 h-4" />}
-            hasClear
-            size="md"
-            width="100%"
-          />
+          <div data-testid="compare-mandi-search">
+            <TextInput
+              label={ui.searchPlaceholder}
+              isLabelHidden
+              placeholder={ui.searchPlaceholder}
+              value={mandiSearchQuery}
+              onChange={setMandiSearchQuery}
+              startIcon={<MagnifyingGlass weight="bold" className="w-4 h-4" />}
+              hasClear
+              size="md"
+              width="100%"
+            />
+          </div>
 
-          <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 max-h-52 overflow-y-auto pr-1">
+          <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 max-h-56 overflow-y-auto pr-1">
             {filteredMandis.map((m) => {
               const isSelected = selectedMandis.includes(m.code);
+              const liveRate = activeRateByMandi.get(m.code);
               return (
                 <button
                   key={m.code}
                   type="button"
+                  data-testid={`compare-mandi-option-${m.code}`}
+                  aria-pressed={isSelected}
                   onClick={() => toggleMandiSelection(m.code)}
                   className={`flex items-center justify-between p-2.5 rounded-xl text-left border transition-all cursor-pointer ${
                     isSelected
                       ? 'bg-canopy-soft border-canopy text-canopy dark:text-canopy-bright font-semibold'
-                      : 'bg-surface border-line text-ink hover:bg-surface-subtle'
+                      : liveRate
+                      ? 'bg-surface border-canopy/25 text-ink hover:bg-surface-subtle'
+                      : 'bg-surface border-line text-ink-muted hover:bg-surface-subtle'
                   }`}
                 >
                   <div className="truncate mr-2">
-                    <div className="text-xs truncate">{getMandiName(m.code, m.nameHi || m.nameEn)}</div>
-                    <div className="text-[10px] text-ink-muted truncate">
-                      {m.district}, {m.state}
+                    <div className="text-xs truncate font-medium text-ink">
+                      {getMandiName(m.code, m.nameHi || m.nameEn)}
                     </div>
+                    <div className="text-[10px] text-ink-muted truncate flex items-center gap-1.5">
+                      <span className="truncate">{m.district}, {m.state}</span>
+                    </div>
+                    {liveRate !== undefined && (
+                      <div className="text-[10px] font-mono font-bold text-canopy dark:text-canopy-bright tnum mt-0.5">
+                        ₹{liveRate.toLocaleString('en-IN')}
+                      </div>
+                    )}
                   </div>
                   <div
                     className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 border ${
@@ -507,43 +703,44 @@ export const MandiComparison: React.FC = () => {
             />
           </GsapStaggerGrid>
 
-          {/* 50-Quintal Transport Margin Simulator */}
+          {/* 50-Quintal Transport Margin Simulator (flattened hairline-divided layout) */}
           <div className="rounded-2xl border border-line bg-surface p-5 shadow-subtle space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-line">
               <div className="flex items-center space-x-2">
-                <Truck weight="duotone" className="w-5 h-5 text-canopy dark:text-canopy-bright" />
-                <h3 className="font-display font-bold text-sm text-ink">{t('trolleyNetMarginTitle')}</h3>
+                <Truck weight="duotone" className="w-5 h-5 text-canopy dark:text-canopy-bright shrink-0" />
+                <h3 className="font-display font-bold text-sm sm:text-base text-ink">{t('trolleyNetMarginTitle')}</h3>
               </div>
-              <span className="text-[11px] font-mono text-ink-muted bg-surface-subtle px-2.5 py-1 rounded-full border border-line self-start sm:self-auto">
+              <span className="text-xs font-mono text-ink-muted">
                 {t('trolleyEstimateBadge')}
               </span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-              <div className="p-4 bg-surface-subtle rounded-xl border border-line space-y-1">
-                <span className="text-[11px] font-semibold text-ink-muted block">{t('grossPriceDiff')}</span>
-                <div className="text-lg font-bold text-ink font-mono tnum">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-0 md:divide-x divide-y md:divide-y-0 divide-line text-xs">
+              <div className="pb-3 md:pb-0 md:pr-5 space-y-1">
+                <span className="text-xs font-medium text-ink-muted block">{t('grossPriceDiff')}</span>
+                <div className="text-xl font-bold text-ink font-mono tnum">
                   ₹{transportCalc ? transportCalc.grossSpread50Qtl.toLocaleString('en-IN') : 0}
                 </div>
-                <p className="text-[11px] text-ink-muted">
+                <p className="text-xs text-ink-muted leading-relaxed">
                   {t('trolleySpreadExplainer').replace('{spread}', analytics.spread.toString())}
                 </p>
               </div>
 
-              <div className="p-4 bg-surface-subtle rounded-xl border border-line space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-ink-muted">{t('transportAllowance')}</span>
-                  <span className="text-[10px] font-mono text-canopy dark:text-canopy-bright">
+              <div className="py-3 md:py-0 md:px-5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-ink-muted">{t('transportAllowance')}</span>
+                  <span className="text-[11px] font-mono text-canopy dark:text-canopy-bright">
                     {isCustomTransport ? t('userEnteredRate') : t('defaultTransportRate')}
                   </span>
                 </div>
-                <div className="space-y-2.5">
+                <div className="space-y-2">
                   <div className="flex items-center space-x-2">
                     <span className="font-mono font-bold text-ink">₹</span>
                     <input
                       type="number"
                       min="0"
                       max="500"
+                      data-testid="compare-freight-input"
                       value={transportRatePerQtl}
                       onChange={(e) => {
                         const val = Number(e.target.value);
@@ -551,9 +748,9 @@ export const MandiComparison: React.FC = () => {
                         setIsCustomTransport(true);
                       }}
                       aria-label={t('transportAllowance')}
-                      className="w-24 min-h-[40px] bg-surface border border-line rounded-xl px-3 py-1.5 font-mono text-sm text-ink focus:outline-none focus:border-canopy-bright"
+                      className="w-24 min-h-[40px] bg-surface-subtle border border-line rounded-xl px-3 py-1.5 font-mono tnum text-sm text-ink focus:outline-none focus:border-canopy-bright"
                     />
-                    <span className="text-[11px] text-ink-muted">/ Qtl</span>
+                    <span className="text-xs text-ink-muted">/ Qtl</span>
                   </div>
                   <SegmentedControl
                     value={String(transportRatePerQtl)}
@@ -573,7 +770,7 @@ export const MandiComparison: React.FC = () => {
                     ))}
                   </SegmentedControl>
                 </div>
-                <p className="text-[11px] text-ink-muted">
+                <p className="text-xs text-ink-muted">
                   {t('trolleyTotalTransport').replace(
                     '{cost}',
                     (transportCalc ? transportCalc.transportTotal : 0).toLocaleString('en-IN')
@@ -581,19 +778,19 @@ export const MandiComparison: React.FC = () => {
                 </p>
               </div>
 
-              <div
-                className={`p-4 rounded-xl border space-y-1 ${
-                  transportCalc && transportCalc.netEstimatedSpread > 0
-                    ? 'bg-canopy-soft border-canopy/30'
-                    : 'bg-surface-subtle border-line'
-                }`}
-              >
-                <span className="text-[11px] font-semibold text-ink-muted block">{t('netEstDifference')}</span>
-                <div className="text-lg font-bold font-mono tnum text-ink">
+              <div className="pt-3 md:pt-0 md:pl-5 space-y-1">
+                <span className="text-xs font-medium text-ink-muted block">{t('netEstDifference')}</span>
+                <div
+                  className={`text-xl font-bold font-mono tnum ${
+                    transportCalc && transportCalc.netEstimatedSpread > 0
+                      ? 'text-canopy dark:text-canopy-bright'
+                      : 'text-ink'
+                  }`}
+                >
                   {transportCalc && transportCalc.netEstimatedSpread > 0 ? '+' : ''}
                   ₹{transportCalc ? transportCalc.netEstimatedSpread.toLocaleString('en-IN') : 0}
                 </div>
-                <p className="text-[11px] text-ink-muted">{ui.estDisclaimer}</p>
+                <p className="text-xs text-ink-muted leading-relaxed">{ui.estDisclaimer}</p>
               </div>
             </div>
 
@@ -605,7 +802,9 @@ export const MandiComparison: React.FC = () => {
           )}
 
           {comparison?.records.some((row) => row.provenanceType === 'DEMO_BENCHMARK' || row.provenanceType === 'SEEDED_BASELINE') && (
-            <p className="text-sm text-ink-muted border-l-2 border-saffron pl-3">{t('baselinePriceNotice')}</p>
+            <p className="text-xs text-ink-muted rounded-xl border border-line bg-surface-subtle px-3.5 py-2.5">
+              {t('baselinePriceNotice')}
+            </p>
           )}
 
           {/* ThreeUI-Inspired APMC Price Corridor Spread Topology */}
@@ -630,7 +829,7 @@ export const MandiComparison: React.FC = () => {
                   <h2 className="font-display text-sm sm:text-base font-bold text-ink">{t('priceTrendChart')}</h2>
                   <p className="text-xs text-ink-muted mt-0.5">{t('historicalNote')}</p>
                 </div>
-                <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-3 flex-wrap">
                   <SegmentedControl
                     value={zoomChartAxis ? 'zoom' : 'zero'}
                     onChange={(val) => setZoomChartAxis(val === 'zoom')}
@@ -640,7 +839,7 @@ export const MandiComparison: React.FC = () => {
                     <SegmentedControlItem value="zoom" label={ui.zoomSpread} />
                     <SegmentedControlItem value="zero" label={ui.zeroScale} />
                   </SegmentedControl>
-                  <Badge variant="neutral" label="₹ / Qtl" />
+                  <span className="text-xs font-mono text-ink-muted">₹ / Qtl</span>
                 </div>
               </div>
 
@@ -766,13 +965,14 @@ const CompareLedgerTable: React.FC<CompareLedgerTableProps> = ({
         renderCell: (r) => {
           const isBest = bestRecordId === r.id;
           return (
-            <div className="flex items-center gap-2 flex-wrap">
-              <MapPin weight="duotone" className="w-3.5 h-3.5 text-saffron-text shrink-0" />
-              <span className="font-semibold text-ink">
-                {getMandiName(r.mandiCode, r.mandiNameHi || r.mandiNameEn)}
-              </span>
-              {isBest && <Badge variant="success" label={ui.bestBadge} />}
-              {renderProvenanceBadge(r.provenanceType, r.verified, t)}
+            <div className="space-y-0.5 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-semibold text-ink">
+                  {getMandiName(r.mandiCode, r.mandiNameHi || r.mandiNameEn)}
+                </span>
+                {isBest && <Badge variant="success" label={ui.bestBadge} />}
+              </div>
+              <div>{renderProvenanceBadge(r.provenanceType, r.verified, t)}</div>
             </div>
           );
         },
@@ -782,7 +982,7 @@ const CompareLedgerTable: React.FC<CompareLedgerTableProps> = ({
         header: ui.tableHeaders.variety,
         width: proportional(1, { minWidth: 100 }),
         renderCell: (r) => (
-          <Badge variant="neutral" label={r.variety || commonVariety || 'Common'} />
+          <span className="text-ink-muted">{r.variety || commonVariety || 'Common'}</span>
         ),
       },
       {

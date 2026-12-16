@@ -27,16 +27,17 @@ export const MobileBottomNav: React.FC = () => {
     location.pathname.startsWith('/settings');
 
   const items = [
-    { to: '/', label: t('navHome'), icon: Plant, active: isHomeActive },
-    { to: '/prices', label: t('navPrices'), icon: TrendUp, active: isPricesActive },
-    { to: '/compare', label: t('navCompare'), icon: Scales, active: isCompareActive },
+    { to: '/', label: t('navHome'), icon: Plant, active: isHomeActive, testId: 'mobile-nav-home' },
+    { to: '/prices', label: t('navPrices'), icon: TrendUp, active: isPricesActive, testId: 'mobile-nav-prices' },
+    { to: '/compare', label: t('navCompare'), icon: Scales, active: isCompareActive, testId: 'mobile-nav-compare' },
     {
       to: '/crops',
       label: language === 'hi' ? 'फसलें' : language === 'pa' ? 'ਫ਼ਸਲਾਂ' : 'Crops',
       icon: BookOpenText,
       active: isCropsActive,
+      testId: 'mobile-nav-crops',
     },
-    { to: '/more', label: t('navMore'), icon: SquaresFour, active: isMoreActive },
+    { to: '/more', label: t('navMore'), icon: SquaresFour, active: isMoreActive, testId: 'mobile-nav-more' },
   ];
 
   return (
@@ -51,6 +52,7 @@ export const MobileBottomNav: React.FC = () => {
             <NavLink
               key={item.to}
               to={item.to}
+              data-testid={item.testId}
               className={`relative flex flex-col items-center justify-center min-h-[48px] py-1.5 px-1 rounded-xl transition-colors ${
                 item.active ? 'text-white font-semibold' : 'text-ink-muted hover:text-ink'
               }`}

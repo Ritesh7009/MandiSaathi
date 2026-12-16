@@ -17,9 +17,6 @@ import {
   MagnifyingGlass,
   BookOpenText,
 } from '@phosphor-icons/react';
-import { useQuery } from '@tanstack/react-query';
-import { api } from '../services/apiClient';
-import { useNetwork } from '../context/NetworkContext';
 import { NetworkStatusBadge } from './NetworkStatusBadge';
 import { ScrollProgressRail } from './ui/MotionPrimitives';
 import { useCommandSpotlight } from './AstryxRootProvider';
@@ -27,19 +24,11 @@ import { useCommandSpotlight } from './AstryxRootProvider';
 export const Header: React.FC = () => {
   const { language, setLanguage, fontSize, setFontSize, t } = useLanguage();
   const { theme, toggleTheme } = useTheme();
-  const { isOnline } = useNetwork();
   const { openSpotlight } = useCommandSpotlight();
   const location = useLocation();
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement | null>(null);
 
-  const { data: health } = useQuery({
-    queryKey: ['systemHealthHeader'],
-    queryFn: api.checkHealth,
-    staleTime: 60000,
-  });
-
-  const isUp = isOnline && health?.status !== 'DOWN';
   const currentLang = ALL_RECOGNIZED_LANGUAGES.find((l) => l.code === language) || ALL_RECOGNIZED_LANGUAGES[0];
 
   useEffect(() => {
@@ -64,45 +53,37 @@ export const Header: React.FC = () => {
     location.pathname.startsWith('/settings');
 
   const navItems = [
-    { to: '/', label: t('navHome'), icon: Plant, customActive: isHomeActive },
-    { to: '/prices', label: t('navPrices'), icon: TrendUp },
-    { to: '/compare', label: t('navCompare'), icon: Scales },
+    { to: '/', label: t('navHome'), icon: Plant, customActive: isHomeActive, testId: 'nav-home' },
+    { to: '/prices', label: t('navPrices'), icon: TrendUp, testId: 'nav-prices' },
+    { to: '/compare', label: t('navCompare'), icon: Scales, testId: 'nav-compare' },
     {
       to: '/crops',
       label: language === 'hi' ? 'फसल ज्ञान' : language === 'pa' ? 'ਫ਼ਸਲ ਗਿਆਨ' : 'Crops',
       icon: BookOpenText,
+      testId: 'nav-crops',
     },
-    { to: '/more', label: t('navMore'), icon: SquaresFour, customActive: isMoreActive },
+    { to: '/more', label: t('navMore'), icon: SquaresFour, customActive: isMoreActive, testId: 'nav-more' },
   ];
 
   return (
     <header className="sticky top-0 z-40 ms-glass-dock border-x-0 border-t-0 border-b border-line">
-      <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
-        {/* Brand Anchor */}
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 lg:gap-8">
+        {/* Zone 1: Brand Wordmark */}
         <Link to="/" className="flex items-center space-x-2.5 min-h-[44px] shrink-0 min-w-0 group">
           <img
             src="/icon.svg"
             alt="MandiSaathi"
-            className="w-8 h-8 rounded-lg shadow-subtle transition-transform duration-200 group-hover:scale-105 shrink-0"
+            className="w-8 h-8 rounded-lg shadow-subtle transition-transform duration-150 group-hover:scale-105 shrink-0"
           />
-          <div className="flex items-center space-x-2 min-w-0">
-            <span className="font-display font-bold text-base sm:text-lg tracking-tight text-ink whitespace-nowrap">
-              {t('appTitle')}
-            </span>
-            <span
-              className="hidden xl:inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-medium bg-canopy-soft text-canopy dark:text-canopy-bright border border-canopy/20 whitespace-nowrap"
-              title={isUp ? t('marketDataVerified') : t('marketDataOffline')}
-            >
-              <span className={`w-1.5 h-1.5 rounded-full ${isUp ? 'bg-canopy-bright' : 'bg-saffron'}`} />
-              <span>{isUp ? 'APMC' : t('offline')}</span>
-            </span>
-          </div>
+          <span className="font-display font-bold text-base sm:text-lg tracking-tight text-ink whitespace-nowrap shrink-0">
+            {t('appTitle')}
+          </span>
         </Link>
 
-        {/* Center Desktop Navigation Tabs (Skiper UI Animated Pill Indicator) */}
+        {/* Zone 2: Clean Typographic Navigation Links with Hairline Active Underline */}
         <nav
           aria-label={t('mainNavigation')}
-          className="hidden md:flex items-center bg-surface-subtle/90 border border-line p-1 rounded-full gap-0.5"
+          className="hidden md:flex items-center gap-5 lg:gap-7 h-full"
         >
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -111,10 +92,13 @@ export const Header: React.FC = () => {
                 key={item.to}
                 to={item.to}
                 end={item.to === '/'}
+                data-testid={item.testId}
                 className={({ isActive }) => {
                   const active = item.customActive !== undefined ? item.customActive : isActive;
-                  return `relative inline-flex items-center gap-1.5 px-2.5 lg:px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap ${
-                    active ? 'text-white' : 'text-ink-muted hover:text-ink'
+                  return `relative h-full inline-flex items-center gap-1.5 text-xs lg:text-[13px] font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'text-canopy dark:text-canopy-bright'
+                      : 'text-ink-muted hover:text-ink'
                   }`;
                 }}
               >
@@ -122,18 +106,18 @@ export const Header: React.FC = () => {
                   const active = item.customActive !== undefined ? item.customActive : isActive;
                   return (
                     <>
-                      {active && (
-                        <motion.span
-                          layoutId="desktop-nav-pill"
-                          transition={{ type: 'spring', stiffness: 360, damping: 30 }}
-                          className="absolute inset-0 rounded-full bg-canopy shadow-subtle -z-0"
-                        />
-                      )}
                       <Icon
                         weight={active ? 'duotone' : 'regular'}
-                        className={`w-4 h-4 relative z-10 ${active ? 'text-white' : ''}`}
+                        className="w-4 h-4 shrink-0"
                       />
-                      <span className="relative z-10">{item.label}</span>
+                      <span>{item.label}</span>
+                      {active && (
+                        <motion.span
+                          layoutId="desktop-nav-underline"
+                          transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                          className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-canopy dark:bg-canopy-bright"
+                        />
+                      )}
                     </>
                   );
                 }}
@@ -142,49 +126,46 @@ export const Header: React.FC = () => {
           })}
         </nav>
 
-        {/* Compact Single Right Utility Strip (Fits cleanly at 390px and 768px without clipping) */}
-        <div className="flex items-center space-x-1.5 lg:space-x-2 shrink-0">
+        {/* Zone 3: Compact Utility Controls */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <NetworkStatusBadge />
+
           <button
             type="button"
             onClick={openSpotlight}
+            data-testid="open-command-palette"
             aria-label="Open quick command search"
             title="Quick Command Search (Cmd+K / Ctrl+K)"
-            className="hidden md:inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] lg:px-3 rounded-full bg-surface border border-line hover:border-canopy/50 text-xs text-ink-muted hover:text-ink transition-all cursor-pointer active:scale-95"
+            className="hidden md:inline-flex items-center justify-center gap-2 min-h-[40px] min-w-[40px] lg:px-3 rounded-lg bg-surface-subtle/70 border border-line hover:border-canopy/50 text-xs text-ink-muted hover:text-ink transition-colors duration-150 cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
           >
             <MagnifyingGlass weight="bold" className="w-4 h-4 text-canopy dark:text-canopy-bright shrink-0" />
             <span className="hidden xl:inline font-medium">Search</span>
-            <kbd className="hidden xl:inline font-mono text-[10px] px-1.5 py-0.5 rounded bg-surface-subtle border border-line text-ink-subtle">
-              ⌘K
-            </kbd>
+            <kbd className="hidden xl:inline font-mono text-[10px] text-ink-subtle">⌘K</kbd>
           </button>
 
-          <div className="hidden xl:block">
-            <NetworkStatusBadge />
-          </div>
-
-          {/* Font Size Accessibility Toggle */}
           <button
             type="button"
             onClick={() => setFontSize(fontSize === 'normal' ? 'large' : 'normal')}
+            data-testid="toggle-font-size"
             aria-label="Toggle high-visibility text size"
             title="Toggle text size"
-            className={`min-h-[44px] min-w-[44px] px-2 rounded-full border text-xs font-mono font-semibold flex items-center justify-center space-x-1 transition-all cursor-pointer active:scale-95 ${
+            className={`min-h-[40px] min-w-[40px] px-2 rounded-lg border text-xs font-mono font-semibold flex items-center justify-center gap-1 transition-colors duration-150 cursor-pointer active:scale-95 shrink-0 ${
               fontSize === 'large'
                 ? 'bg-saffron-soft text-saffron-ink dark:text-saffron border-saffron/40'
-                : 'bg-surface border-line text-ink hover:border-line-strong'
+                : 'bg-surface border-line text-ink-muted hover:text-ink hover:border-line-strong'
             }`}
           >
             <TextAa weight="bold" className="w-4 h-4 shrink-0" />
             <span className="hidden xl:inline">{fontSize === 'large' ? 'A+' : 'A'}</span>
           </button>
 
-          {/* Daylight / Dark Observatory Mode Toggle */}
           <button
             type="button"
             onClick={toggleTheme}
+            data-testid="toggle-theme"
             aria-label={theme === 'dark' ? 'Switch to daylight mode' : 'Switch to dark mode'}
             title={theme === 'dark' ? 'Daylight mode' : 'Dark observatory mode'}
-            className="min-h-[44px] min-w-[44px] rounded-full bg-surface border border-line hover:border-line-strong text-ink flex items-center justify-center transition-all cursor-pointer active:scale-95"
+            className="min-h-[40px] min-w-[40px] rounded-lg bg-surface border border-line hover:border-line-strong text-ink flex items-center justify-center transition-colors duration-150 cursor-pointer active:scale-95 shrink-0"
           >
             {theme === 'dark' ? (
               <Sun weight="duotone" className="w-4 h-4 text-saffron" />
@@ -198,13 +179,14 @@ export const Header: React.FC = () => {
             <button
               type="button"
               onClick={() => setLangMenuOpen((prev) => !prev)}
+              data-testid="language-menu-trigger"
               aria-expanded={langMenuOpen}
               aria-label="Select interface and voice language"
-              className="min-h-[44px] px-3 rounded-full bg-surface border border-line hover:border-line-strong text-xs font-semibold text-ink flex items-center space-x-1.5 transition-all cursor-pointer active:scale-95 whitespace-nowrap"
+              className="min-h-[40px] px-3 rounded-lg bg-canopy text-white hover:brightness-110 text-xs font-semibold flex items-center gap-1.5 transition-all duration-150 cursor-pointer active:scale-95 whitespace-nowrap shrink-0 shadow-subtle"
             >
-              <Globe weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright shrink-0" />
-              <span className="max-w-[72px] truncate">{currentLang?.label ?? 'English'}</span>
-              <CaretDown weight="bold" className={`w-3 h-3 text-ink-muted transition-transform ${langMenuOpen ? 'rotate-180' : ''}`} />
+              <Globe weight="duotone" className="w-4 h-4 text-white shrink-0" />
+              <span className="max-w-[78px] truncate">{currentLang?.label ?? 'English'}</span>
+              <CaretDown weight="bold" className={`w-3 h-3 text-white/80 transition-transform ${langMenuOpen ? 'rotate-180' : ''}`} />
             </button>
 
             <AnimatePresence>
@@ -226,6 +208,7 @@ export const Header: React.FC = () => {
                         <button
                           key={l.code}
                           type="button"
+                          data-testid={`language-option-${l.code}`}
                           onClick={() => {
                             setLanguage(l.code);
                             setLangMenuOpen(false);

@@ -1,0 +1,36 @@
+# MandiSaathi — Multilingual Agricultural Market Intelligence & APMC Price Discovery
+
+> MandiSaathi is an Indian agricultural market platform providing real-time APMC mandi commodity prices (354+ filings across 105 APMCs and 45 crops), inter-mandi transport-adjusted comparison, 45 crop agronomic dossiers, 12 Indian government welfare schemes, an APMC grievance desk, offline IndexedDB caching, and 10-language voice & UI support.
+
+## Agent & WebCmd Entry Points
+
+- [Agent Sitemap (Markdown)](/sitemap.md): Structured route map, URL query parameters, DOM selectors, and action workflows for `webcmd` and AI browser agents.
+- [WebCmd Manifest (JSON)](/.well-known/webcmd.json): Machine-readable capability registry of pages, selectors, URL templates, and REST endpoints.
+- [WebMCP Tool Manifest (JSON)](/.well-known/webmcp.json): Schema-defined browser tool definitions registered via `navigator.modelContext`.
+- [XML Sitemap](/sitemap.xml): Standard crawler sitemap of all primary routes.
+
+## Web Pages & Deep-Link URL Templates
+
+- [Voice Studio & Home](/): Ask multilingual market or agronomy questions (`/?q=<query>`), inspect 105 monitored APMCs (`/?state=<State>&mandiSearch=<term>`), and view the IMD/PAU Agri-Weather & Crop Stage Calendar.
+- [APMC Price Intelligence](/prices): Search & filter live and baseline APMC mandi prices (`/prices?commodity=WHEAT&state=Punjab&district=Ludhiana&mandi=KHANNA_PB&variety=Sharbati&search=wheat`).
+- [Mandi Comparison & Parity Solver](/compare): Compare min/modal/max prices and net earnings after transport freight across 2–6 APMC yards (`/compare?commodity=WHEAT&mandis=KHANNA_PB,SIRSA_HR,KARNAL_HR&freight=35`).
+- [All-India Crop Encyclopedia](/crops): Browse 45 Indian crops across Cereals, Millets, Pulses, Oilseeds, Fibre, Spices, Vegetables, and Fruits (`/crops?season=Rabi&category=CEREALS&search=Wheat&crop=wheat`).
+- [Farmer Service Hub](/more): Central directory linking to Schemes, Complaints, Settings, Offline IndexedDB Diagnostics (`/more?tab=offline`), and Architecture Info (`/more?tab=about`).
+- [Government Welfare Schemes](/schemes): Search 12 central/state agricultural schemes by keyword or category (`/schemes?category=INCOME_SUPPORT&search=Kisan` or `/more?tab=schemes`).
+- [APMC Grievance & Complaint Desk](/complaints): File APMC weighment/payment/quality complaints and track status using Reference Number + `X-Tracking-Token` (`/complaints` or `/more?tab=complaints`).
+- [Language, Contrast & Accessibility Settings](/settings): Switch across 10 Indian languages (`en`, `hi`, `pa`, `mr`, `gu`, `bn`, `te`, `ta`, `kn`, `ml`), daylight/dark themes, and text scaling (`/settings` or `/more?tab=settings`).
+
+## JSON REST API Endpoints
+
+- `GET /api/v1/health`: System, language, and service health check.
+- `GET /api/v1/commodities`: List all supported crops with multilingual names and units.
+- `GET /api/v1/mandis`: List all APMC mandis with state, district, and geo metadata.
+- `GET /api/v1/prices?commodity=&mandi=&state=&district=&variety=&provenanceType=&search=&page=0&size=50`: Query APMC filings.
+- `GET /api/v1/prices/varieties?commodity=WHEAT`: List reported varieties for a commodity.
+- `POST /api/v1/prices/compare`: Compare prices across mandis (`{"commodityCode":"WHEAT","mandiCodes":["KHANNA_PB","SIRSA_HR"],"variety":""}`).
+- `POST /api/v1/prices/sync`: Trigger Agmarknet (`data.gov.in`) refresh (rate-limited).
+- `GET /api/v1/prices/sync/status`: Latest ingestion run status.
+- `POST /api/v1/voice/query`: Natural-language market & agronomy lookup (`{"queryText":"...","language":"en"}`).
+- `GET /api/v1/schemes?category=&search=`: List verified Indian government welfare schemes.
+- `POST /api/v1/complaints`: Register an APMC grievance (returns `referenceNumber` and one-time `trackingToken`).
+- `GET /api/v1/complaints/:referenceNumber`: Track a complaint (requires `X-Tracking-Token` header).

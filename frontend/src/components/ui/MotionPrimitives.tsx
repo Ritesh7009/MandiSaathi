@@ -118,7 +118,7 @@ export const SlidingNumber: React.FC<{
 };
 
 /**
- * Motion Primitives TransitionPanel: Cross-fade animated step/route container.
+ * Motion Primitives TransitionPanel: Instant route entrance container without blocking exits.
  */
 export const TransitionPanel: React.FC<{
   activeKey: string;
@@ -128,18 +128,15 @@ export const TransitionPanel: React.FC<{
   const reduce = useReducedMotion();
 
   return (
-    <AnimatePresence mode="wait" initial={false}>
-      <motion.div
-        key={activeKey}
-        initial={reduce ? { opacity: 1 } : { opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={reduce ? { opacity: 0 } : { opacity: 0, y: -6 }}
-        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-        className={className}
-      >
-        {children}
-      </motion.div>
-    </AnimatePresence>
+    <motion.div
+      key={activeKey}
+      initial={reduce ? false : { opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+      className={className}
+    >
+      {children}
+    </motion.div>
   );
 };
 
@@ -199,19 +196,14 @@ export const GsapStaggerGrid: React.FC<{
 
         gsap.fromTo(
           items,
-          { opacity: 0.9, y: 12 },
+          { opacity: 0.94, y: 8 },
           {
             opacity: 1,
             y: 0,
-            duration: 0.28,
+            duration: 0.24,
             ease: 'power2.out',
-            stagger: { each: 0.035, from: 'start' },
+            stagger: { each: 0.025, from: 'start' },
             clearProps: 'transform,opacity',
-            scrollTrigger: {
-              trigger: containerRef.current,
-              start: 'top 92%',
-              once: true,
-            },
           }
         );
       });

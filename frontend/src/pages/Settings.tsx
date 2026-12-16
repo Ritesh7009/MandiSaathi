@@ -1,19 +1,18 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Card } from '@astryxdesign/core/Card';
-import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Divider } from '@astryxdesign/core/Divider';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { useToast } from '@astryxdesign/core/Toast';
-import { useLanguage, ALL_RECOGNIZED_LANGUAGES } from '../context/LanguageContext';
+import { useLanguage, ALL_RECOGNIZED_LANGUAGES, type Language } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { useNetwork } from '../context/NetworkContext';
 import { api } from '../services/apiClient';
+import { useWebCmdPage } from '../services/webcmdBridge';
 import { getCachedPrices, clearOfflineCache } from '../services/offlineStorage';
 import {
-  GearSix,
   Globe,
   MagnifyingGlass,
   TextAa,
@@ -80,7 +79,7 @@ export const Settings: React.FC = () => {
   const copy = useMemo(() => {
     if (language === 'hi') {
       return {
-        eyebrow: '07 · पहुंच और क्षेत्रीय विन्यास',
+        eyebrow: 'पहुंच और क्षेत्रीय विन्यास',
         searchLangPlaceholder: 'भाषा, लिपि या क्षेत्र खोजें (उदा. हिन्दी, ਪੰਜਾਬੀ, Tamil)...',
         themeTitle: 'रंग और थीम (Color Mode)',
         themeDesc: 'तेज़ धूप में स्पष्ट पढ़ने के लिए लाइट मोड या रात में आंखों की सुरक्षा के लिए डार्क मोड चुनें।',
@@ -99,7 +98,7 @@ export const Settings: React.FC = () => {
     }
     if (language === 'pa') {
       return {
-        eyebrow: '07 · ਪਹੁੰਚ ਅਤੇ ਖੇਤਰੀ ਸੈਟਿੰਗਾਂ',
+        eyebrow: 'ਪਹੁੰਚ ਅਤੇ ਖੇਤਰੀ ਸੈਟਿੰਗਾਂ',
         searchLangPlaceholder: 'ਭਾਸ਼ਾ, ਲਿਪੀ ਜਾਂ ਖੇਤਰ ਖੋਜੋ (ਜਿਵੇਂ ਪੰਜਾਬੀ, हिन्दी, Tamil)...',
         themeTitle: 'ਰੰਗ ਅਤੇ ਥੀਮ (Color Mode)',
         themeDesc: 'ਧੁੱਪ ਵਿੱਚ ਸਪਸ਼ਟ ਪੜ੍ਹਨ ਲਈ ਲਾਈਟ ਮੋਡ ਜਾਂ ਰਾਤ ਨੂੰ ਅੱਖਾਂ ਦੇ ਆਰਾਮ ਲਈ ਡਾਰਕ ਮੋਡ ਚੁਣੋ।',
@@ -117,7 +116,7 @@ export const Settings: React.FC = () => {
       };
     }
     return {
-      eyebrow: '07 · ACCESSIBILITY & DIALECT CALIBRATION',
+      eyebrow: 'Accessibility & Regional Preferences',
       searchLangPlaceholder: 'Search language, script, or region (e.g. Hindi, ਪੰਜਾਬੀ, Tamil)...',
       themeTitle: 'Appearance & Theme Mode',
       themeDesc: 'Switch between high-contrast Mineral Daylight for sunny field viewing or Obsidian Dark for low-light environments.',
@@ -135,27 +134,94 @@ export const Settings: React.FC = () => {
     };
   }, [language]);
 
+  useWebCmdPage({
+    page: 'settings',
+    path: '/settings',
+    title: 'Language, Contrast & Accessibility Settings',
+    state: {
+      language,
+      theme,
+      fontSize,
+      cachedCount,
+      isOnline,
+    },
+    selectors: {
+      languageSearch: '[data-testid="settings-language-search"]',
+      clearCache: '[data-testid="settings-clear-cache"]',
+    },
+    tools: [
+      {
+        name: 'change_display_language',
+        description: 'Change MandiSaathi interface and voice language.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            language: { type: 'string', enum: ALL_RECOGNIZED_LANGUAGES.map((l) => l.code) },
+          },
+          required: ['language'],
+        },
+        execute: ({ language: nextLang }) => {
+          const code = String(nextLang || '').trim().toLowerCase() as Language;
+          setLanguage(code);
+          return { language: code };
+        },
+      },
+      {
+        name: 'change_theme_mode',
+        description: 'Change display theme mode (light or dark).',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            theme: { type: 'string', enum: ['light', 'dark'] },
+          },
+          required: ['theme'],
+        },
+        execute: ({ theme: nextTheme }) => {
+          const mode = nextTheme === 'dark' ? 'dark' : 'light';
+          setTheme(mode);
+          return { theme: mode };
+        },
+      },
+      {
+        name: 'change_font_scale',
+        description: 'Change font visibility scale (normal or large).',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            fontSize: { type: 'string', enum: ['normal', 'large'] },
+          },
+          required: ['fontSize'],
+        },
+        execute: ({ fontSize: nextSize }) => {
+          const size = nextSize === 'large' ? 'large' : 'normal';
+          setFontSize(size);
+          return { fontSize: size };
+        },
+      },
+      {
+        name: 'clear_offline_storage',
+        description: 'Clear cached IndexedDB price records stored locally.',
+        inputSchema: { type: 'object', properties: {} },
+        execute: async () => {
+          await handleClearCache();
+          return { cleared: true };
+        },
+      },
+    ],
+  });
+
   return (
     <div className="space-y-6 pb-8">
       {/* Editorial Masthead */}
-      <Card padding={6} className="bg-surface">
-        <div className="space-y-2.5">
-          <div className="flex items-center flex-wrap gap-2">
-            <Badge
-              variant="success"
-              icon={<GearSix weight="duotone" className="w-3.5 h-3.5" />}
-              label={t('preferencesAndDisplay')}
-            />
-            <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-muted">
-              {copy.eyebrow}
-            </span>
-          </div>
-          <h1 className="font-display font-semibold text-2xl sm:text-3xl text-ink tracking-tight">
-            {t('settingsTitle')}
-          </h1>
-          <p className="text-sm text-ink-muted max-w-2xl leading-relaxed">{t('settingsSubtitle')}</p>
-        </div>
-      </Card>
+      <section className="space-y-1.5">
+        <p className="text-xs font-semibold text-canopy dark:text-canopy-bright">
+          {t('preferencesAndDisplay')} · {copy.eyebrow}
+        </p>
+        <h1 className="font-display font-semibold text-2xl sm:text-3xl text-ink tracking-tight">
+          {t('settingsTitle')}
+        </h1>
+        <p className="text-sm text-ink-muted max-w-2xl leading-relaxed">{t('settingsSubtitle')}</p>
+      </section>
 
       {/* Theme Mode & Font Size Controls */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -246,23 +312,24 @@ export const Settings: React.FC = () => {
               </div>
             </div>
 
-            <Badge
-              variant="neutral"
-              label={`${activeLangMeta?.label ?? language} (${activeLangMeta?.bcp47 ?? 'hi-IN'})`}
-            />
+            <span className="text-xs font-mono text-ink-muted shrink-0">
+              {activeLangMeta?.label ?? language} ({activeLangMeta?.bcp47 ?? 'hi-IN'})
+            </span>
           </div>
 
-          <TextInput
-            label={t('languageSectionTitle')}
-            isLabelHidden
-            value={langSearch}
-            onChange={setLangSearch}
-            placeholder={copy.searchLangPlaceholder}
-            startIcon={<MagnifyingGlass weight="bold" className="w-4 h-4" />}
-            hasClear
-            size="lg"
-            width="100%"
-          />
+          <div data-testid="settings-language-search">
+            <TextInput
+              label={t('languageSectionTitle')}
+              isLabelHidden
+              value={langSearch}
+              onChange={setLangSearch}
+              placeholder={copy.searchLangPlaceholder}
+              startIcon={<MagnifyingGlass weight="bold" className="w-4 h-4" />}
+              hasClear
+              size="lg"
+              width="100%"
+            />
+          </div>
 
           <div
             className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
@@ -276,11 +343,12 @@ export const Settings: React.FC = () => {
                   key={item.code}
                   type="button"
                   role="radio"
+                  data-testid={`settings-language-${item.code}`}
                   aria-checked={active}
                   onClick={() => setLanguage(item.code)}
-                  className={`p-4 rounded-xl border text-left transition-all cursor-pointer space-y-1.5 ${
+                  className={`p-4 rounded-xl border text-left transition-colors duration-150 cursor-pointer space-y-1.5 ${
                     active
-                      ? 'bg-canopy-soft border-canopy shadow-subtle'
+                      ? 'bg-canopy-soft border-canopy'
                       : 'bg-surface-subtle/60 border-line hover:border-canopy/40'
                   }`}
                 >
@@ -293,7 +361,13 @@ export const Settings: React.FC = () => {
                         <Check weight="bold" className="w-3.5 h-3.5 text-canopy dark:text-canopy-bright shrink-0" />
                       )}
                     </div>
-                    <Badge label={item.bcp47} variant={active ? 'success' : 'neutral'} />
+                    <span
+                      className={`font-mono text-xs shrink-0 ${
+                        active ? 'text-canopy dark:text-canopy-bright font-semibold' : 'text-ink-muted'
+                      }`}
+                    >
+                      {item.bcp47}
+                    </span>
                   </div>
                   <p className="text-xs font-medium text-canopy dark:text-canopy-bright">
                     {item.greeting}
@@ -337,17 +411,18 @@ export const Settings: React.FC = () => {
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-ink-muted">Gnani STT / TTS</span>
-                <Badge
-                  variant={isOnline ? 'success' : 'warning'}
-                  icon={
-                    isOnline ? (
-                      <WifiHigh weight="bold" className="w-3.5 h-3.5" />
-                    ) : (
-                      <WifiSlash weight="bold" className="w-3.5 h-3.5" />
-                    )
-                  }
-                  label={health?.services?.gnaniVoice?.status || (isOnline ? t('connected') : t('offline'))}
-                />
+                <span
+                  className={`inline-flex items-center gap-1.5 font-semibold ${
+                    isOnline ? 'text-canopy dark:text-canopy-bright' : 'text-saffron-text'
+                  }`}
+                >
+                  {isOnline ? (
+                    <WifiHigh weight="bold" className="w-3.5 h-3.5" />
+                  ) : (
+                    <WifiSlash weight="bold" className="w-3.5 h-3.5" />
+                  )}
+                  <span>{health?.services?.gnaniVoice?.status || (isOnline ? t('connected') : t('offline'))}</span>
+                </span>
               </div>
             </div>
           </div>
@@ -370,18 +445,22 @@ export const Settings: React.FC = () => {
                   </p>
                 </div>
               </div>
-              <Badge label={`${cachedCount} rows`} variant={cachedCount > 0 ? 'info' : 'neutral'} />
+              <span className="font-mono tnum text-xs text-ink-muted shrink-0">
+                {cachedCount} rows
+              </span>
             </div>
 
-            <Button
-              label={copy.clearCacheBtn}
-              variant="destructive"
-              size="lg"
-              width="100%"
-              icon={<Trash weight="duotone" className="w-4 h-4" />}
-              isDisabled={cachedCount === 0}
-              onClick={handleClearCache}
-            />
+            <div data-testid="settings-clear-cache">
+              <Button
+                label={copy.clearCacheBtn}
+                variant="destructive"
+                size="lg"
+                width="100%"
+                icon={<Trash weight="duotone" className="w-4 h-4" />}
+                isDisabled={cachedCount === 0}
+                onClick={handleClearCache}
+              />
+            </div>
           </div>
         </Card>
       </div>
@@ -397,21 +476,21 @@ export const Settings: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs border-y border-line py-3">
             <div className="space-y-0.5">
               <span className="text-[11px] font-mono uppercase tracking-wider text-ink-muted block">
-                Database &amp; Schema
+                Market Data Source
               </span>
-              <span className="font-mono font-semibold text-ink">PostgreSQL 16 (Flyway V1-V7)</span>
+              <span className="font-mono font-semibold text-ink">Agmarknet Live API &amp; Verified Catalog</span>
             </div>
             <div className="space-y-0.5">
               <span className="text-[11px] font-mono uppercase tracking-wider text-ink-muted block">
                 Application Runtime
               </span>
-              <span className="font-mono font-semibold text-ink">Java 21 + Spring Boot 3.3.5</span>
+              <span className="font-mono font-semibold text-ink">Node.js + Express + React 19 PWA</span>
             </div>
             <div className="space-y-0.5">
               <span className="text-[11px] font-mono uppercase tracking-wider text-ink-muted block">
-                Design System
+                Offline &amp; Privacy
               </span>
-              <span className="font-mono font-semibold text-ink">Meta Astryx + React 19 PWA</span>
+              <span className="font-mono font-semibold text-ink">IndexedDB Cache + SHA-256 Tokens</span>
             </div>
           </div>
 

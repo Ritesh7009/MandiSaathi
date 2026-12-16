@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+
+# Agent & WebCmd Discovery Manifests
+# Sitemap Markdown: /sitemap.md
+# LLM Index: /llms.txt
+# WebCmd Manifest: /.well-known/webcmd.json
+# WebMCP Manifest: /.well-known/webmcp.json
+Sitemap: /sitemap.xml

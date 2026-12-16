@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "1.0",
+  "name": "MandiSaathi WebMCP Tools",
+  "modelContextInterface": "navigator.modelContext",
+  "declarativeAttributes": ["toolname", "tooldescription", "toolparamdescription", "toolautosubmit"],
+  "globalTools": [
+    "navigate_to_page",
+    "set_language",
+    "set_theme",
+    "toggle_font_size",
+    "open_command_palette",
+    "get_page_context"
+  ],
+  "pageTools": {
+    "/": ["ask_mandisaathi_query", "filter_monitored_mandis", "inspect_mandi_rates"],
+    "/prices": ["filter_apmc_prices", "reset_price_filters", "sync_agmarknet_prices", "get_visible_prices"],
+    "/compare": ["compare_mandi_prices", "set_transport_rate", "get_comparison_analytics"],
+    "/crops": ["search_crops", "open_crop_dossier", "close_crop_dossier"],
+    "/schemes": ["search_government_schemes", "list_visible_schemes"],
+    "/complaints": ["prepare_mandi_complaint", "track_mandi_complaint"],
+    "/settings": ["change_display_language", "change_theme_mode", "change_font_scale", "clear_offline_storage"],
+    "/more": ["open_service_tab", "clear_offline_storage"]
+  }
+}

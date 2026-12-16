@@ -1,0 +1,10 @@
+{
+  "name": "MandiSaathi",
+  "description": "Multilingual AI Voice Mandi Assistant and Real-Time APMC Price Discovery for Indian Farmers",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { resolveApiBaseUrl } from '../services/apiClient';
 
 interface NetworkContextValue {
   isOnline: boolean;
@@ -28,7 +29,7 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     try {
       // Lightweight probe to actuator health or head
-      const apiBase = import.meta.env.VITE_API_BASE_URL || '';
+      const apiBase = resolveApiBaseUrl();
       const res = await fetch(`${apiBase}/actuator/health`, {
         method: 'GET',
         cache: 'no-store',

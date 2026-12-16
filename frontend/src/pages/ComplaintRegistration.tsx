@@ -13,10 +13,10 @@ import { Stepper, Step } from '@astryxdesign/core/Stepper';
 import { useToast } from '@astryxdesign/core/Toast';
 import { useLanguage } from '../context/LanguageContext';
 import { api } from '../services/apiClient';
+import { useWebCmdPage } from '../services/webcmdBridge';
 import { LottieBadge } from '../components/ui/LottieBadge';
 import { TransitionPanel } from '../components/ui/MotionPrimitives';
 import {
-  ClipboardText,
   ArrowLeft,
   PaperPlaneTilt,
   Ticket,
@@ -147,7 +147,7 @@ export const ComplaintRegistration: React.FC = () => {
   const copy = useMemo(() => {
     if (language === 'hi') {
       return {
-        eyebrow: '05 · मंडी शिकायत एवं गोपनीयता डेस्क',
+        eyebrow: 'मंडी शिकायत एवं गोपनीयता डेस्क',
         step1Label: 'विवरण भरें',
         step2Label: 'समीक्षा व पुष्टि',
         step3Label: 'संदर्भ जारी',
@@ -176,7 +176,7 @@ export const ComplaintRegistration: React.FC = () => {
     }
     if (language === 'pa') {
       return {
-        eyebrow: '05 · ਮੰਡੀ ਸ਼ਿਕਾਇਤ ਅਤੇ ਗੋਪਨੀਯਤਾ ਡੈਸਕ',
+        eyebrow: 'ਮੰਡੀ ਸ਼ਿਕਾਇਤ ਅਤੇ ਗੋਪਨੀਯਤਾ ਡੈਸਕ',
         step1Label: 'ਵੇਰਵਾ ਭਰੋ',
         step2Label: 'ਸਮੀਖਿਆ ਤੇ ਪੁਸ਼ਟੀ',
         step3Label: 'ਹਵਾਲਾ ਜਾਰੀ',
@@ -198,13 +198,13 @@ export const ComplaintRegistration: React.FC = () => {
         checkStatusBtn: 'ਸਥਿਤੀ ਜਾਂਚੋ',
         checkingBtn: 'ਜਾਂਚ ਜਾਰੀ ਹੈ...',
         trackNotFound: 'ਹਵਾਲਾ ਨੰਬਰ ਜਾਂ ਟਰੈਕਿੰਗ ਟੋਕਨ ਮੇਲ ਨਹੀਂ ਖਾਂਦਾ।',
-        clearHistory: 'ਸੂची ਸਾਫ਼ ਕਰੋ',
+        clearHistory: 'ਸੂਚੀ ਸਾਫ਼ ਕਰੋ',
         privacyBadge: 'ਗੋਪਨੀਯਤਾ ਸੁਰੱਖਿਅਤ: ਟੋਕਨ ਸਿਰਫ਼ ਇੱਕ ਵਾਰ ਦਿਖਾਇਆ ਜਾਂਦਾ ਹੈ',
         copiedToast: 'ਕਲਿੱਪਬੋਰਡ ਵਿੱਚ ਕਾਪੀ ਕੀਤਾ ਗਿਆ',
       };
     }
     return {
-      eyebrow: '05 · GRIEVANCE LEDGER & TOKENIZED LOOKUP',
+      eyebrow: 'Grievance Desk & Tokenized Lookup',
       step1Label: 'Issue Details',
       step2Label: 'Review & Confirm',
       step3Label: 'Reference Issued',
@@ -368,45 +368,133 @@ export const ComplaintRegistration: React.FC = () => {
     [mandisForSelection, getMandiName, t]
   );
 
+  useWebCmdPage({
+    page: 'complaints',
+    path: '/complaints',
+    title: 'APMC Grievance & Complaint Desk',
+    state: {
+      step,
+      category,
+      resolvedState,
+      resolvedDistrict,
+      selectedMandiCode,
+      trackRef,
+      hasCreatedComplaint: Boolean(createdComplaint),
+    },
+    selectors: {
+      complaintForm: '[data-testid="complaint-form"]',
+      confirmSubmit: '[data-testid="complaint-confirm-submit"]',
+      trackForm: '[data-testid="complaint-track-form"]',
+      trackRef: '[data-testid="complaint-track-ref"]',
+      trackToken: '[data-testid="complaint-track-token"]',
+      trackSubmit: '[data-testid="complaint-track-submit"]',
+    },
+    tools: [
+      {
+        name: 'prepare_mandi_complaint',
+        description:
+          'Populate the APMC grievance form and advance to the human review step (does not bypass farmer confirmation).',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            category: {
+              type: 'string',
+              enum: [
+                'WEIGHMENT_DISPARITY',
+                'DELAYED_PAYMENT',
+                'MANDI_INFRASTRUCTURE',
+                'UNAUTHORIZED_DEDUCTIONS',
+                'QUALITY_DISPUTE',
+              ],
+            },
+            state: { type: 'string' },
+            district: { type: 'string' },
+            mandiCode: { type: 'string' },
+            description: { type: 'string', description: 'Minimum 10 characters.' },
+            farmerName: { type: 'string' },
+            farmerPhone: { type: 'string' },
+          },
+          required: ['state', 'district', 'description'],
+        },
+        execute: ({ category: cat, state, district, mandiCode, description: desc, farmerName: fName, farmerPhone: fPhone }) => {
+          const st = String(state || '').trim();
+          const dist = String(district || '').trim();
+          const text = String(desc || '').trim();
+          if (typeof cat === 'string') setCategory(cat);
+          if (uniqueStates.includes(st)) {
+            setSelectedState(st);
+          } else {
+            setSelectedState('__OTHER__');
+            setCustomState(st);
+          }
+          setSelectedDistrict('__OTHER__');
+          setCustomDistrict(dist);
+          if (typeof mandiCode === 'string') setSelectedMandiCode(mandiCode);
+          if (typeof fName === 'string') setFarmerName(fName);
+          if (typeof fPhone === 'string') setFarmerPhone(fPhone);
+          setDescription(text);
+          if (st && dist && text.length >= 10) {
+            setStep('review');
+            setFormError(null);
+            return { prepared: true, step: 'review' };
+          }
+          return { prepared: false, step: 'edit', note: 'State, district, and >=10 char description required.' };
+        },
+      },
+      {
+        name: 'track_mandi_complaint',
+        description: 'Look up an APMC complaint status using its reference number and one-time tracking token.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            referenceNumber: { type: 'string' },
+            trackingToken: { type: 'string' },
+          },
+          required: ['referenceNumber', 'trackingToken'],
+        },
+        execute: async ({ referenceNumber, trackingToken }) => {
+          const ref = String(referenceNumber || '').trim();
+          const tok = String(trackingToken || '').trim();
+          setTrackRef(ref);
+          setTrackToken(tok);
+          const result = await api.getComplaintByRef(ref, tok);
+          setTrackedComplaint(result);
+          setTrackError(null);
+          return result as unknown as Record<string, unknown>;
+        },
+      },
+    ],
+  });
+
   return (
     <div className="space-y-6 pb-8">
       {/* Editorial Masthead + Legal Disclaimer Banner */}
-      <Card padding={6} className="bg-surface">
-        <div className="space-y-4">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-            <div className="space-y-2">
-              <div className="flex items-center flex-wrap gap-2">
-                <Badge
-                  variant="success"
-                  icon={<ClipboardText weight="duotone" className="w-3.5 h-3.5" />}
-                  label={t('moreComplaintsBadge')}
-                />
-                <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-muted">
-                  {copy.eyebrow}
-                </span>
-              </div>
-              <h1 className="font-display font-semibold text-2xl sm:text-3xl text-ink tracking-tight">
-                {t('complaintsTitle')}
-              </h1>
-              <p className="text-sm text-ink-muted max-w-2xl leading-relaxed">
-                {t('complaintsSubtitle')}
-              </p>
-            </div>
-
-            <Badge
-              variant="success"
-              icon={<ShieldCheck weight="fill" className="w-3.5 h-3.5" />}
-              label={copy.privacyBadge}
-            />
+      <section className="space-y-4">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold text-canopy dark:text-canopy-bright">
+              {t('moreComplaintsBadge')} · {copy.eyebrow}
+            </p>
+            <h1 className="font-display font-semibold text-2xl sm:text-3xl text-ink tracking-tight">
+              {t('complaintsTitle')}
+            </h1>
+            <p className="text-sm text-ink-muted max-w-2xl leading-relaxed">
+              {t('complaintsSubtitle')}
+            </p>
           </div>
 
-          <Banner
-            status="warning"
-            collapsible={false}
-            title={t('complaintLegalDisclaimer')}
-          />
+          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted shrink-0">
+            <ShieldCheck weight="fill" className="w-4 h-4 text-canopy dark:text-canopy-bright shrink-0" />
+            <span>{copy.privacyBadge}</span>
+          </div>
         </div>
-      </Card>
+
+        <Banner
+          status="warning"
+          collapsible={false}
+          title={t('complaintLegalDisclaimer')}
+        />
+      </section>
 
       {/* Main Two-Column Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -443,7 +531,13 @@ export const ComplaintRegistration: React.FC = () => {
 
             <TransitionPanel activeKey={step}>
               {step === 'edit' && (
-                <form onSubmit={handleProceedReview} className="space-y-4">
+                <form
+                  data-testid="complaint-form"
+                  toolname="prepare_mandi_complaint_form"
+                  tooldescription="Prepare an APMC mandi grievance report (weighment, delayed payment, infrastructure, deductions, quality) for review."
+                  onSubmit={handleProceedReview}
+                  className="space-y-4"
+                >
                   <Selector
                     label={t('complaintCategory')}
                     options={categories}
@@ -591,42 +685,40 @@ export const ComplaintRegistration: React.FC = () => {
 
               {step === 'review' && (
                 <div className="space-y-4">
-                  <Card variant="muted" padding={4}>
-                    <div className="space-y-3 text-xs">
-                      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-line">
-                        <span className="text-ink-muted">{t('complaintCategory')}</span>
-                        <span className="font-semibold text-canopy dark:text-canopy-bright">
-                          {categoryLabelMap[category] || category}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-line">
-                        <span className="text-ink-muted">
-                          {t('selectState')} / {t('selectDistrict')}
-                        </span>
-                        <span className="font-medium text-ink text-right">
-                          {resolvedDistrict}, {resolvedState}
-                          {selectedMandiName ? ` (${selectedMandiName})` : ''}
-                        </span>
-                      </div>
-
-                      {(farmerName.trim() || farmerPhone.trim()) && (
-                        <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-line">
-                          <span className="text-ink-muted">{t('farmerNameLabel')}</span>
-                          <span className="font-medium text-ink">
-                            {[farmerName.trim(), farmerPhone.trim()].filter(Boolean).join(' · ')}
-                          </span>
-                        </div>
-                      )}
-
-                      <div className="space-y-1">
-                        <span className="text-ink-muted block">{t('descriptionLabel')}</span>
-                        <p className="text-ink leading-relaxed bg-surface rounded-lg p-3 border border-line">
-                          {description.trim()}
-                        </p>
-                      </div>
+                  <div className="border-y border-line py-4 space-y-3 text-xs">
+                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-line">
+                      <span className="text-ink-muted">{t('complaintCategory')}</span>
+                      <span className="font-semibold text-canopy dark:text-canopy-bright">
+                        {categoryLabelMap[category] || category}
+                      </span>
                     </div>
-                  </Card>
+
+                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-line">
+                      <span className="text-ink-muted">
+                        {t('selectState')} / {t('selectDistrict')}
+                      </span>
+                      <span className="font-medium text-ink text-right">
+                        {resolvedDistrict}, {resolvedState}
+                        {selectedMandiName ? ` (${selectedMandiName})` : ''}
+                      </span>
+                    </div>
+
+                    {(farmerName.trim() || farmerPhone.trim()) && (
+                      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-line">
+                        <span className="text-ink-muted">{t('farmerNameLabel')}</span>
+                        <span className="font-medium text-ink">
+                          {[farmerName.trim(), farmerPhone.trim()].filter(Boolean).join(' · ')}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="space-y-1">
+                      <span className="text-ink-muted block">{t('descriptionLabel')}</span>
+                      <p className="text-ink leading-relaxed">
+                        {description.trim()}
+                      </p>
+                    </div>
+                  </div>
 
                   <p className="text-xs text-ink-muted leading-relaxed">{t('reviewNotice')}</p>
 
@@ -643,7 +735,7 @@ export const ComplaintRegistration: React.FC = () => {
                       isDisabled={registerMutation.isPending}
                       onClick={() => setStep('edit')}
                     />
-                    <div className="flex-1">
+                    <div className="flex-1" data-testid="complaint-confirm-submit">
                       <Button
                         label={registerMutation.isPending ? t('processing') : t('confirmSubmitBtn')}
                         variant="primary"
@@ -756,37 +848,49 @@ export const ComplaintRegistration: React.FC = () => {
                 </div>
               </div>
 
-              <form onSubmit={handleTrackLookup} className="space-y-3">
-                <TextInput
-                  label={copy.refLabel}
-                  value={trackRef}
-                  onChange={setTrackRef}
-                  placeholder="MS-COMP-..."
-                  size="md"
-                  width="100%"
-                  isRequired
-                />
+              <form
+                data-testid="complaint-track-form"
+                toolname="track_mandi_complaint"
+                tooldescription="Track an existing APMC complaint by reference number and X-Tracking-Token."
+                onSubmit={handleTrackLookup}
+                className="space-y-3"
+              >
+                <div data-testid="complaint-track-ref">
+                  <TextInput
+                    label={copy.refLabel}
+                    value={trackRef}
+                    onChange={setTrackRef}
+                    placeholder="MS-2026-..."
+                    size="md"
+                    width="100%"
+                    isRequired
+                  />
+                </div>
 
-                <TextInput
-                  label={copy.tokenLabel}
-                  value={trackToken}
-                  onChange={setTrackToken}
-                  placeholder={copy.tokenPlaceholder}
-                  size="md"
-                  width="100%"
-                  isRequired
-                />
+                <div data-testid="complaint-track-token">
+                  <TextInput
+                    label={copy.tokenLabel}
+                    value={trackToken}
+                    onChange={setTrackToken}
+                    placeholder={copy.tokenPlaceholder}
+                    size="md"
+                    width="100%"
+                    isRequired
+                  />
+                </div>
 
-                <Button
-                  type="submit"
-                  label={isTracking ? copy.checkingBtn : copy.checkStatusBtn}
-                  variant="primary"
-                  size="lg"
-                  width="100%"
-                  isLoading={isTracking}
-                  isDisabled={isTracking || !trackRef.trim() || !trackToken.trim()}
-                  icon={<MagnifyingGlass weight="bold" className="w-3.5 h-3.5" />}
-                />
+                <div data-testid="complaint-track-submit">
+                  <Button
+                    type="submit"
+                    label={isTracking ? copy.checkingBtn : copy.checkStatusBtn}
+                    variant="primary"
+                    size="lg"
+                    width="100%"
+                    isLoading={isTracking}
+                    isDisabled={isTracking || !trackRef.trim() || !trackToken.trim()}
+                    icon={<MagnifyingGlass weight="bold" className="w-3.5 h-3.5" />}
+                  />
+                </div>
               </form>
 
               {trackError && (
@@ -794,29 +898,27 @@ export const ComplaintRegistration: React.FC = () => {
               )}
 
               {trackedComplaint && (
-                <Card variant="muted" padding={4}>
-                  <div className="space-y-2.5 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono tnum font-bold text-ink">
-                        {trackedComplaint.referenceNumber}
-                      </span>
-                      <Badge variant="success" label={t('statusRecorded')} />
-                    </div>
-                    <p className="font-medium text-ink">
-                      {categoryLabelMap[trackedComplaint.category] || trackedComplaint.category}
-                    </p>
-                    <p className="text-ink-muted flex items-center gap-1.5">
-                      <MapPin weight="duotone" className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        {trackedComplaint.district}, {trackedComplaint.state}
-                        {trackedComplaint.mandiName ? ` (${trackedComplaint.mandiName})` : ''}
-                      </span>
-                    </p>
-                    <p className="text-ink leading-relaxed bg-surface rounded-lg p-2.5 border border-line">
-                      {trackedComplaint.description}
-                    </p>
+                <div className="pt-4 border-t border-line space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono tnum font-bold text-ink">
+                      {trackedComplaint.referenceNumber}
+                    </span>
+                    <Badge variant="success" label={t('statusRecorded')} />
                   </div>
-                </Card>
+                  <p className="font-medium text-ink">
+                    {categoryLabelMap[trackedComplaint.category] || trackedComplaint.category}
+                  </p>
+                  <p className="text-ink-muted flex items-center gap-1.5">
+                    <MapPin weight="duotone" className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {trackedComplaint.district}, {trackedComplaint.state}
+                      {trackedComplaint.mandiName ? ` (${trackedComplaint.mandiName})` : ''}
+                    </span>
+                  </p>
+                  <p className="text-ink leading-relaxed">
+                    {trackedComplaint.description}
+                  </p>
+                </div>
               )}
             </div>
           </Card>
@@ -846,19 +948,19 @@ export const ComplaintRegistration: React.FC = () => {
                   title={t('noComplaintsRecorded')}
                 />
               ) : (
-                <div className="space-y-2">
+                <div className="divide-y divide-line">
                   {filedHistory.map((item) => (
                     <button
                       key={item.referenceNumber}
                       type="button"
                       onClick={() => setTrackRef(item.referenceNumber)}
-                      className="w-full text-left p-3 rounded-xl bg-surface-subtle/80 border border-line hover:border-canopy/40 transition-colors cursor-pointer space-y-1"
+                      className="w-full text-left py-2.5 px-1 hover:bg-surface-subtle/60 rounded-lg transition-colors cursor-pointer space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono tnum text-xs font-semibold text-canopy dark:text-canopy-bright">
                           {item.referenceNumber}
                         </span>
-                        <span className="text-[10px] font-mono text-ink-muted">
+                        <span className="text-[11px] font-mono tnum text-ink-muted">
                           {new Date(item.createdAt).toLocaleDateString()}
                         </span>
                       </div>

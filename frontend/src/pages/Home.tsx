@@ -20,16 +20,19 @@ import {
   Bank,
   Waveform,
   Plant,
+  X,
+  ArrowCounterClockwise,
 } from '@phosphor-icons/react';
 
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Button } from '@astryxdesign/core/Button';
 import { Banner } from '@astryxdesign/core/Banner';
-import { Badge } from '@astryxdesign/core/Badge';
 import { useLanguage } from '../context/LanguageContext';
 import { useCommandSpotlight } from '../components/AstryxRootProvider';
 import { api } from '../services/apiClient';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { useVoiceAssistant } from '../hooks/useVoiceAssistant';
+import { useWebCmdPage } from '../services/webcmdBridge';
 const ThreeTerrainBackdrop = lazy(() =>
   import('../components/ui/ThreeTerrainBackdrop').then((m) => ({
     default: m.ThreeTerrainBackdrop,
@@ -56,6 +59,9 @@ export const Home: React.FC = () => {
   const [searchParams] = useSearchParams();
   const [textInput, setTextInput] = useState<string>('');
   const [inspectedMandi, setInspectedMandi] = useState<Mandi | null>(null);
+  const [mandiSearch, setMandiSearch] = useState<string>(() => searchParams.get('mandiSearch') || '');
+  const [mandiStateFilter, setMandiStateFilter] = useState<string>(() => searchParams.get('state') || 'ALL');
+  const [showAllMandis, setShowAllMandis] = useState<boolean>(false);
   const lastExecutedQueryRef = React.useRef<string | null>(null);
 
   const {
@@ -170,15 +176,26 @@ export const Home: React.FC = () => {
     }
   }, [language]);
 
-  const { data: mandis = [] } = useQuery({
+  const {
+    data: mandis = [],
+    isLoading: loadingMandis,
+    isError: errorMandis,
+    refetch: refetchMandis,
+  } = useQuery({
     queryKey: ['mandisSummaryHome'],
     queryFn: () => api.getMandis(),
     staleTime: 60000,
   });
 
+  const { data: commodities = [] } = useQuery({
+    queryKey: ['commoditiesSummaryHome'],
+    queryFn: () => api.getCommodities(),
+    staleTime: 120000,
+  });
+
   const { data: priceRecords = [] } = useQuery({
     queryKey: ['featuredPricesHome'],
-    queryFn: () => api.getPrices(undefined, undefined, { size: 8 }),
+    queryFn: () => api.getPrices(undefined, undefined, { size: 500 }),
     staleTime: 60000,
   });
 
@@ -188,6 +205,114 @@ export const Home: React.FC = () => {
     enabled: !!inspectedMandi,
     staleTime: 60000,
   });
+
+  const liveFilingsCount = useMemo(
+    () => priceRecords.filter((r) => r.provenanceType === 'OFFICIAL_INGESTION').length,
+    [priceRecords],
+  );
+
+  const liveMandiCodeSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of priceRecords) {
+      if (r.provenanceType === 'OFFICIAL_INGESTION') {
+        set.add(r.mandiCode);
+      }
+    }
+    return set;
+  }, [priceRecords]);
+
+  // Select 6 distinct flagship commodities for Benchmark Market Pulse, preferring live Agmarknet filings
+  const benchmarkPulseRecords = useMemo(() => {
+    const priorityCodes = ['WHEAT', 'PADDY', 'CUMIN', 'MUSTARD', 'COTTON', 'ONION', 'MAIZE', 'BAJRA', 'TOMATO', 'POTATO', 'CHILLI'];
+    const picked: PriceRecord[] = [];
+    const seen = new Set<string>();
+
+    for (const code of priorityCodes) {
+      if (picked.length >= 6) break;
+      const liveMatch = priceRecords.find(
+        (r) => r.commodityCode === code && r.provenanceType === 'OFFICIAL_INGESTION',
+      );
+      if (liveMatch) {
+        picked.push(liveMatch);
+        seen.add(code);
+      }
+    }
+    for (const rec of priceRecords) {
+      if (picked.length >= 6) break;
+      if (rec.provenanceType === 'OFFICIAL_INGESTION' && !seen.has(rec.commodityCode)) {
+        picked.push(rec);
+        seen.add(rec.commodityCode);
+      }
+    }
+    for (const code of priorityCodes) {
+      if (picked.length >= 6) break;
+      if (seen.has(code)) continue;
+      const match = priceRecords.find((r) => r.commodityCode === code);
+      if (match) {
+        picked.push(match);
+        seen.add(code);
+      }
+    }
+    for (const rec of priceRecords) {
+      if (picked.length >= 6) break;
+      if (!seen.has(rec.commodityCode)) {
+        picked.push(rec);
+        seen.add(rec.commodityCode);
+      }
+    }
+    return picked;
+  }, [priceRecords]);
+
+  // Map each mandiCode -> its top latest price record for rich APMC cards (preferring live Agmarknet filings)
+  const topPriceByMandi = useMemo(() => {
+    const map = new Map<string, PriceRecord>();
+    for (const rec of priceRecords) {
+      const existing = map.get(rec.mandiCode);
+      if (!existing || (existing.provenanceType !== 'OFFICIAL_INGESTION' && rec.provenanceType === 'OFFICIAL_INGESTION')) {
+        map.set(rec.mandiCode, rec);
+      }
+    }
+    return map;
+  }, [priceRecords]);
+
+  const mandiStateCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const m of mandis) {
+      if (m.state) counts.set(m.state, (counts.get(m.state) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [mandis]);
+
+  const filteredMandis = useMemo(() => {
+    const q = mandiSearch.trim().toLowerCase();
+    const matched = mandis.filter((m) => {
+      if (mandiStateFilter === 'LIVE') {
+        if (!liveMandiCodeSet.has(m.code)) return false;
+      } else if (mandiStateFilter !== 'ALL' && m.state !== mandiStateFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        m.nameEn.toLowerCase().includes(q) ||
+        (m.nameHi || '').toLowerCase().includes(q) ||
+        (m.namePa || '').toLowerCase().includes(q) ||
+        m.district.toLowerCase().includes(q) ||
+        m.state.toLowerCase().includes(q) ||
+        m.code.toLowerCase().includes(q)
+      );
+    });
+    return matched.sort((a, b) => {
+      const aLive = liveMandiCodeSet.has(a.code) ? 1 : 0;
+      const bLive = liveMandiCodeSet.has(b.code) ? 1 : 0;
+      if (aLive !== bLive) return bLive - aLive;
+      const aHasRate = topPriceByMandi.has(a.code) ? 1 : 0;
+      const bHasRate = topPriceByMandi.has(b.code) ? 1 : 0;
+      return bHasRate - aHasRate;
+    });
+  }, [mandis, mandiSearch, mandiStateFilter, liveMandiCodeSet, topPriceByMandi]);
+
+  const visibleMandis = showAllMandis ? filteredMandis : filteredMandis.slice(0, 8);
 
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -204,49 +329,149 @@ export const Home: React.FC = () => {
 
   const isVoiceActive = state === 'recording' || state === 'transcribing' || state === 'processing';
 
+  useWebCmdPage({
+    page: 'home',
+    path: '/',
+    title: 'MandiSaathi Voice Studio & Market Pulse',
+    state: {
+      language,
+      mandiCount: mandis.length,
+      commodityCount: commodities.length,
+      mandiStateFilter,
+      mandiSearch,
+      filteredMandisCount: filteredMandis.length,
+      voiceState: state,
+      inspectedMandiCode: inspectedMandi?.code || null,
+    },
+    selectors: {
+      queryForm: '[data-testid="home-query-form"]',
+      queryInput: '[data-testid="home-query-input"]',
+      querySubmit: '[data-testid="home-query-submit"]',
+      micButton: '[data-testid="home-mic-button"]',
+      mandiSearch: '[data-testid="home-mandi-search"]',
+      toggleAllMandis: '[data-testid="home-mandi-toggle-all"]',
+    },
+    tools: [
+      {
+        name: 'ask_mandisaathi_query',
+        description:
+          'Submit a natural-language agricultural market or agronomy query on the Home Voice Studio and return the answer and matching APMC price records.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            queryText: { type: 'string', description: 'Question in English or any supported Indian language.' },
+          },
+          required: ['queryText'],
+        },
+        execute: async ({ queryText }) => {
+          const text = String(queryText || '').trim();
+          if (!text) return { error: 'queryText is required' };
+          setTextInput(text);
+          const result = await api.sendVoiceQuery(text, language);
+          executeTextQuery(text);
+          return {
+            transcript: result.transcript,
+            intent: result.intent,
+            responseText: result.responseText,
+            priceRecords: (result.priceRecords ?? []).slice(0, 10),
+          };
+        },
+      },
+      {
+        name: 'filter_monitored_mandis',
+        description: 'Filter the Monitored APMC Mandis directory on Home by search text or state name.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            search: { type: 'string', description: 'Mandi name, district, state, or code.' },
+            state: { type: 'string', description: 'Exact state name or ALL.' },
+            showAll: { type: 'boolean', description: 'Whether to expand all matching mandis.' },
+          },
+        },
+        execute: ({ search, state: stateFilter, showAll }) => {
+          if (typeof search === 'string') setMandiSearch(search);
+          if (typeof stateFilter === 'string') setMandiStateFilter(stateFilter || 'ALL');
+          if (typeof showAll === 'boolean') setShowAllMandis(showAll);
+          return {
+            search: typeof search === 'string' ? search : mandiSearch,
+            state: typeof stateFilter === 'string' ? stateFilter : mandiStateFilter,
+            totalMandis: mandis.length,
+          };
+        },
+      },
+      {
+        name: 'inspect_mandi_rates',
+        description: 'Open or inspect live rates for a specific APMC mandi by mandi code or name.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            mandiCodeOrName: { type: 'string', description: 'e.g. KHANNA_PB, AZADPUR_DL, or Jodhpur' },
+          },
+          required: ['mandiCodeOrName'],
+        },
+        execute: async ({ mandiCodeOrName }) => {
+          const term = String(mandiCodeOrName || '').trim().toLowerCase();
+          const matched = mandis.find(
+            (m) =>
+              m.code.toLowerCase() === term ||
+              m.nameEn.toLowerCase().includes(term) ||
+              m.district.toLowerCase() === term
+          );
+          if (!matched) return { error: `No mandi matching "${mandiCodeOrName}"` };
+          setInspectedMandi(matched);
+          const rates = await api.getPrices(undefined, matched.code, { size: 10 });
+          return { mandi: matched, rates };
+        },
+      },
+    ],
+  });
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-5">
       {/* Asymmetric Flagship Hero + Command Studio Stage over Voice-Reactive Three.js Shader Terrain */}
-      <section className="relative overflow-hidden rounded-3xl border border-line ms-hero-surface p-5 sm:p-8 lg:p-10">
-        <Suspense fallback={null}>
-          <ThreeTerrainBackdrop audioLevel={audioLevel} isActive={isVoiceActive} />
-        </Suspense>
+      <section className="relative overflow-hidden rounded-3xl border border-line ms-hero-surface p-4 sm:p-6 lg:p-7">
+        <ErrorBoundary fallback={null}>
+          <Suspense fallback={null}>
+            <ThreeTerrainBackdrop audioLevel={audioLevel} isActive={isVoiceActive} />
+          </Suspense>
+        </ErrorBoundary>
 
-        <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+        <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-7 items-stretch">
           {/* Left 7 Cols: Editorial Voice Command Deck */}
-          <div className="lg:col-span-7 space-y-5">
-            {/* Single restrained eyebrow for hero */}
-            <div className="inline-flex items-center space-x-2 px-3.5 py-1.5 rounded-full bg-canopy-soft/90 backdrop-blur-sm border border-canopy/25 text-canopy dark:text-canopy-bright text-xs font-semibold shadow-subtle">
-              <span className="w-2 h-2 rounded-full bg-canopy-bright animate-pulse" />
-              <span>
+          <div className="lg:col-span-7 flex flex-col justify-between space-y-4">
+            <div className="space-y-3">
+              {/* Quiet unboxed editorial eyebrow */}
+              <p className="text-xs font-semibold text-canopy dark:text-canopy-bright tracking-wide">
                 {getGreeting()} · {t('benchmarkTitle')}
-              </span>
-            </div>
+              </p>
 
-            <TextEffect
-              text={t('heroHeadline')}
-              as="h1"
-              className="font-display text-3xl sm:text-4xl lg:text-[2.65rem] font-extrabold text-ink tracking-tight leading-[1.16] max-w-2xl"
-            />
+              <TextEffect
+                text={t('heroHeadline')}
+                as="h1"
+                className="font-display text-3xl sm:text-4xl lg:text-[2.65rem] font-extrabold text-ink tracking-tight leading-[1.15] max-w-2xl"
+              />
 
-            <p className="text-sm sm:text-base text-ink-muted leading-relaxed max-w-[58ch]">
-              {t('heroSubtitle')}
-            </p>
+              <p className="text-sm sm:text-base text-ink-muted leading-relaxed max-w-[58ch]">
+                {t('heroSubtitle')}
+              </p>
 
-            {/* Compact Product Trust Strip */}
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-ink-muted">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface/80 border border-line">
-                <Microphone weight="duotone" className="w-3.5 h-3.5 text-canopy dark:text-canopy-bright" />
-                <span>{language === 'hi' ? '10 भारतीय भाषाएं' : language === 'pa' ? '10 ਭਾਰਤੀ ਭਾਸ਼ਾਵਾਂ' : '10 Indian Languages'}</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface/80 border border-line">
-                <CheckCircle weight="duotone" className="w-3.5 h-3.5 text-canopy dark:text-canopy-bright" />
-                <span>{language === 'hi' ? 'सत्यापित APMC रिकॉर्ड' : language === 'pa' ? 'ਪ੍ਰਮਾਣਿਤ APMC ਰਿਕਾਰਡ' : 'Verified APMC Ledger'}</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface/80 border border-line">
-                <Plant weight="duotone" className="w-3.5 h-3.5 text-saffron" />
-                <span>{language === 'hi' ? 'ICAR · PAU · IMD सलाह' : language === 'pa' ? 'ICAR · PAU · IMD ਸਲਾਹ' : 'ICAR · PAU · IMD Advisory'}</span>
-              </span>
+              {/* Clean unboxed inline trust metadata */}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-ink-muted pt-0.5">
+                <span className="inline-flex items-center gap-1.5">
+                  <Microphone weight="duotone" className="w-3.5 h-3.5 text-canopy dark:text-canopy-bright shrink-0" />
+                  <span>{language === 'hi' ? '10 भारतीय भाषाएं' : language === 'pa' ? '10 ਭਾਰਤੀ ਭਾਸ਼ਾਵਾਂ' : '10 Indian Languages'}</span>
+                </span>
+                <span aria-hidden="true" className="text-ink-subtle">·</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <CheckCircle weight="duotone" className="w-3.5 h-3.5 text-canopy dark:text-canopy-bright shrink-0" />
+                  <span>{language === 'hi' ? 'सत्यापित APMC रिकॉर्ड' : language === 'pa' ? 'ਪ੍ਰਮਾਣਿਤ APMC ਰਿਕਾਰਡ' : 'Verified APMC Ledger'}</span>
+                </span>
+                <span aria-hidden="true" className="text-ink-subtle">·</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Plant weight="duotone" className="w-3.5 h-3.5 text-saffron shrink-0" />
+                  <span>{language === 'hi' ? 'ICAR · PAU · IMD सलाह' : language === 'pa' ? 'ICAR · PAU · IMD ਸਲਾਹ' : 'ICAR · PAU · IMD Advisory'}</span>
+                </span>
+              </div>
             </div>
 
             {/* Voice Action Studio Container */}
@@ -275,6 +500,7 @@ export const Home: React.FC = () => {
                           type="button"
                           onClick={startAudioRecording}
                           disabled={isRequestInFlight || isVoiceActive}
+                          data-testid="home-mic-button"
                           aria-label="Activate Voice Assistant"
                           className="relative z-10 w-12 h-12 rounded-full bg-canopy hover:brightness-110 text-white flex items-center justify-center shadow-emeraldGlow transition-transform hover:scale-105 active:scale-95 disabled:opacity-50 cursor-pointer"
                         >
@@ -339,6 +565,9 @@ export const Home: React.FC = () => {
 
                 {/* Text Query Composer */}
                 <form
+                  data-testid="home-query-form"
+                  toolname="ask_mandisaathi"
+                  tooldescription="Ask MandiSaathi a question in 10 Indian languages about APMC mandi commodity prices, crop care, or government schemes."
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (textInput.trim()) {
@@ -351,15 +580,19 @@ export const Home: React.FC = () => {
                   <MagnifyingGlass weight="bold" className="w-4 h-4 text-ink-muted mr-2 shrink-0" />
                   <input
                     type="text"
+                    name="q"
                     value={textInput}
                     onChange={(e) => setTextInput(e.target.value)}
                     placeholder={t('typeQueryPlaceholder')}
                     aria-label={t('typeQueryPlaceholder')}
+                    data-testid="home-query-input"
+                    toolparamdescription="Natural language query about Indian APMC prices, crops, or welfare schemes."
                     className="w-full min-h-[44px] bg-transparent text-xs sm:text-sm text-ink placeholder-ink-subtle focus:outline-none py-2"
                   />
                   <button
                     type="submit"
                     disabled={!textInput.trim() || isVoiceActive}
+                    data-testid="home-query-submit"
                     className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-canopy hover:brightness-110 text-white transition-all disabled:opacity-40 cursor-pointer shrink-0 ml-2 shadow-subtle flex items-center justify-center"
                     aria-label="Send Query"
                   >
@@ -385,103 +618,135 @@ export const Home: React.FC = () => {
             </BorderTrailCard>
           </div>
 
-          {/* Right 5 Cols: Immediate Benchmark Market Pulse Above the Fold */}
-          <div className="lg:col-span-5 space-y-3">
-            <div className="rounded-2xl border border-line bg-surface/90 backdrop-blur-md p-4 sm:p-5 shadow-subtle space-y-3">
-              <div className="flex items-center justify-between pb-2 border-b border-line gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <h2 className="font-display font-bold text-sm text-ink truncate">
-                    {t('benchmarkTitle')}
-                  </h2>
+          {/* Right 5 Cols: Single Authoritative Benchmark Market Pulse */}
+          <div className="lg:col-span-5 flex flex-col">
+            <div className="flex-1 rounded-2xl border border-line bg-surface/92 backdrop-blur-md p-4 sm:p-5 shadow-subtle flex flex-col justify-between gap-4">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between pb-2.5 border-b border-line gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h2 className="font-display font-bold text-sm sm:text-base text-ink truncate">
+                      {t('benchmarkTitle')}
+                    </h2>
+                    {liveFilingsCount > 0 && (
+                      <span className="text-[11px] font-mono text-canopy dark:text-canopy-bright shrink-0">
+                        · {liveFilingsCount} {language === 'hi' ? 'लाइव' : 'Live'}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={openSpotlight}
+                      aria-label="Open Agrarian Command Spotlight"
+                      className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono text-ink-muted hover:text-canopy dark:hover:text-canopy-bright transition-colors cursor-pointer shrink-0"
+                    >
+                      <span>⌘K</span>
+                    </button>
+                  </div>
                   <button
                     type="button"
-                    onClick={openSpotlight}
-                    aria-label="Open Agrarian Command Spotlight"
-                    className="hidden sm:inline-flex items-center gap-1 min-h-[28px] px-2 rounded-full bg-surface-subtle border border-line hover:border-canopy/50 text-[10px] font-mono text-ink-muted hover:text-ink transition-colors cursor-pointer shrink-0"
+                    onClick={() => navigate('/prices')}
+                    className="min-h-[40px] px-2 -mr-2 text-xs font-semibold text-canopy dark:text-canopy-bright hover:underline inline-flex items-center space-x-1 cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <MagnifyingGlass weight="bold" className="w-3 h-3 text-canopy dark:text-canopy-bright" />
-                    <span>⌘K</span>
+                    <span>{t('viewAllRates')}</span>
+                    <ArrowRight weight="bold" className="w-3.5 h-3.5" />
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => navigate('/prices')}
-                  className="min-h-[44px] px-2 -mr-2 text-xs font-semibold text-canopy dark:text-canopy-bright hover:underline inline-flex items-center space-x-1 cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <span>{t('viewAllRates')}</span>
-                  <ArrowRight weight="bold" className="w-3.5 h-3.5" />
-                </button>
+
+                <div className="divide-y divide-line">
+                  {benchmarkPulseRecords.map((record) => (
+                    <button
+                      key={record.id}
+                      type="button"
+                      onClick={() => navigate(`/prices?mandi=${encodeURIComponent(record.mandiCode)}`)}
+                      className="w-full py-2.5 flex items-center justify-between text-left hover:bg-surface-subtle/60 px-2 -mx-2 rounded-xl transition-colors cursor-pointer group"
+                    >
+                      <div className="min-w-0 pr-3">
+                        <div className="font-semibold text-xs sm:text-sm text-ink group-hover:text-canopy dark:group-hover:text-canopy-bright truncate">
+                          {getRecordCommodityName(record)}
+                        </div>
+                        <div className="text-[11px] text-ink-muted truncate flex items-center space-x-1.5">
+                          <span>{getRecordMandiName(record)}</span>
+                          <span>·</span>
+                          <span className="font-mono tnum">{record.priceDate}</span>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <SlidingNumber
+                          value={record.modalPrice}
+                          prefix="₹"
+                          className="text-sm sm:text-base font-bold text-canopy dark:text-canopy-bright"
+                        />
+                        <div className="text-[10px] font-mono text-ink-muted">
+                          / {record.unit || t('perQuintal')}
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+                {benchmarkPulseRecords.some((row) => row.provenanceType === 'SEEDED_BASELINE') && (
+                  <p className="text-[11px] text-ink-muted pt-1">{t('baselinePriceNotice')}</p>
+                )}
               </div>
 
-              <div className="divide-y divide-line">
-                {priceRecords.slice(0, 4).map((record) => (
+              {/* Clean unboxed tabular national coverage & quick links footer */}
+              <div className="pt-3 border-t border-line space-y-3">
+                <div className="grid grid-cols-3 divide-x divide-line text-center">
                   <button
-                    key={record.id}
                     type="button"
-                    onClick={() => navigate(`/prices?mandi=${encodeURIComponent(record.mandiCode)}`)}
-                    className="w-full py-2.5 flex items-center justify-between text-left hover:bg-surface-subtle/60 px-2 -mx-2 rounded-xl transition-colors cursor-pointer group"
+                    onClick={() => navigate('/crops')}
+                    className="px-2 py-1 hover:text-canopy dark:hover:text-canopy-bright transition-colors cursor-pointer"
                   >
-                    <div className="min-w-0 pr-3">
-                      <div className="font-semibold text-xs sm:text-sm text-ink group-hover:text-canopy dark:group-hover:text-canopy-bright truncate">
-                        {getRecordCommodityName(record)}
-                      </div>
-                      <div className="text-[11px] text-ink-muted truncate flex items-center space-x-1.5">
-                        <span>{getRecordMandiName(record)}</span>
-                        <span>·</span>
-                        <span className="font-mono">{record.priceDate}</span>
-                      </div>
+                    <div className="font-display font-extrabold text-base text-ink tnum">
+                      {commodities.length || 45}
                     </div>
-                    <div className="text-right shrink-0">
-                      <SlidingNumber
-                        value={record.modalPrice}
-                        prefix="₹"
-                        className="text-sm sm:text-base font-bold text-canopy dark:text-canopy-bright"
-                      />
-                      <div className="text-[10px] font-mono text-ink-muted">
-                        / {record.unit || t('perQuintal')}
-                      </div>
+                    <div className="text-[11px] font-medium text-ink-muted">
+                      {language === 'hi' ? 'फ़सलें' : language === 'pa' ? 'ਫ਼ਸਲਾਂ' : 'Crops'}
                     </div>
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() => navigate('/prices')}
+                    className="px-2 py-1 hover:text-canopy dark:hover:text-canopy-bright transition-colors cursor-pointer"
+                  >
+                    <div className="font-display font-extrabold text-base text-ink tnum">
+                      {mandis.length || 105}
+                    </div>
+                    <div className="text-[11px] font-medium text-ink-muted">
+                      {language === 'hi' ? 'मंडियाँ' : language === 'pa' ? 'ਮੰਡੀਆਂ' : 'APMCs'}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/compare')}
+                    className="px-2 py-1 hover:text-canopy dark:hover:text-canopy-bright transition-colors cursor-pointer"
+                  >
+                    <div className="font-display font-extrabold text-base text-ink tnum">
+                      {mandiStateCounts.length || 32}
+                    </div>
+                    <div className="text-[11px] font-medium text-ink-muted">
+                      {language === 'hi' ? 'राज्य / UT' : language === 'pa' ? 'ਰਾਜ / UT' : 'States'}
+                    </div>
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-line text-xs">
+                  <button
+                    type="button"
+                    onClick={() => navigate('/compare')}
+                    className="inline-flex items-center gap-1.5 font-semibold text-ink hover:text-canopy dark:hover:text-canopy-bright transition-colors cursor-pointer"
+                  >
+                    <Scales weight="duotone" className="w-4 h-4 text-saffron shrink-0" />
+                    <span>{t('compareMarketsCardTitle')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/schemes')}
+                    className="inline-flex items-center gap-1.5 font-semibold text-ink hover:text-canopy dark:hover:text-canopy-bright transition-colors cursor-pointer"
+                  >
+                    <Bank weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright shrink-0" />
+                    <span>{t('navSchemes')}</span>
+                  </button>
+                </div>
               </div>
-              {priceRecords.slice(0, 4).some((row) => row.provenanceType === 'SEEDED_BASELINE') && (
-                <p className="text-xs text-ink-muted">{t('baselinePriceNotice')}</p>
-              )}
-            </div>
-
-            {/* Quick Action Bento Pair */}
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => navigate('/compare')}
-                className="p-4 rounded-2xl border border-line bg-surface ms-card-interactive hover:border-canopy/40 text-left cursor-pointer group"
-              >
-                <div className="w-9 h-9 rounded-xl bg-saffron-soft border border-saffron/20 flex items-center justify-center mb-2.5">
-                  <Scales weight="duotone" className="w-5 h-5 text-saffron" />
-                </div>
-                <div className="font-display font-bold text-xs sm:text-sm text-ink group-hover:text-canopy dark:group-hover:text-canopy-bright">
-                  {t('compareMarketsCardTitle')}
-                </div>
-                <p className="text-[11px] text-ink-muted mt-1 line-clamp-2">
-                  {t('compareMarketsCardDesc')}
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => navigate('/schemes')}
-                className="p-4 rounded-2xl border border-line bg-surface ms-card-interactive hover:border-canopy/40 text-left cursor-pointer group"
-              >
-                <div className="w-9 h-9 rounded-xl bg-canopy-soft border border-canopy/20 flex items-center justify-center mb-2.5">
-                  <Bank weight="duotone" className="w-5 h-5 text-canopy dark:text-canopy-bright" />
-                </div>
-                <div className="font-display font-bold text-xs sm:text-sm text-ink group-hover:text-canopy dark:group-hover:text-canopy-bright">
-                  {t('navSchemes')}
-                </div>
-                <p className="text-[11px] text-ink-muted mt-0.5 line-clamp-2">
-                  {t('moreSchemesSubtitle')}
-                </p>
-              </button>
             </div>
           </div>
         </div>
@@ -530,14 +795,14 @@ export const Home: React.FC = () => {
           {transcription && (
             <div
               data-testid="raw-transcript-box"
-              className="p-4 sm:p-5 bg-surface rounded-2xl border border-line shadow-subtle"
+              className="p-4 sm:p-5 bg-surface rounded-2xl border border-line shadow-subtle space-y-1.5"
             >
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-[11px] font-mono font-semibold text-ink-muted uppercase tracking-wider">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-ink-muted">
                   {t('transcriptionLabel')}
                 </span>
                 {response?.detectedLanguage && (
-                  <span className="text-xs font-mono text-canopy dark:text-canopy-bright bg-canopy-soft px-2.5 py-0.5 rounded-full border border-canopy/20">
+                  <span className="font-mono text-canopy dark:text-canopy-bright">
                     {response.detectedLanguage}
                   </span>
                 )}
@@ -551,15 +816,18 @@ export const Home: React.FC = () => {
           {response && state === 'answered' && (
             <div className="p-5 sm:p-6 bg-surface rounded-2xl border border-canopy/25 shadow-card space-y-4">
               <div className="flex items-center justify-between border-b border-line pb-3 flex-wrap gap-3">
-                <div className="flex items-center space-x-2">
-                  <CheckCircle weight="duotone" className="w-5 h-5 text-canopy dark:text-canopy-bright" />
+                <div className="flex items-center gap-2 flex-wrap">
+                  <CheckCircle weight="duotone" className="w-5 h-5 text-canopy dark:text-canopy-bright shrink-0" />
                   <span className="font-display text-sm font-bold text-canopy dark:text-canopy-bright">
                     {t('responseLabel')}
                   </span>
                   {response.intent && response.intent !== 'UNKNOWN' && (
-                    <span className="text-[11px] font-mono bg-surface-subtle border border-line text-ink px-2.5 py-0.5 rounded-full">
-                      {response.intent}
-                    </span>
+                    <>
+                      <span className="text-ink-subtle">·</span>
+                      <span className="text-xs font-mono text-ink-muted">
+                        {response.intent}
+                      </span>
+                    </>
                   )}
                 </div>
 
@@ -575,7 +843,7 @@ export const Home: React.FC = () => {
                   <button
                     type="button"
                     onClick={toggleAudioPlayback}
-                    className={`inline-flex items-center space-x-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-full transition-colors cursor-pointer ${
+                    className={`min-h-[40px] inline-flex items-center space-x-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-full transition-colors cursor-pointer ${
                       isPlayingAudio
                         ? 'bg-red-100 dark:bg-red-900/50 text-red-800 dark:text-red-200 border border-red-300 dark:border-red-700'
                         : 'bg-canopy text-white hover:brightness-110 shadow-subtle'
@@ -589,7 +857,7 @@ export const Home: React.FC = () => {
                     type="button"
                     onClick={() => playAudioResponse(response)}
                     title="Replay"
-                    className="p-2 text-ink-muted hover:text-ink bg-surface-subtle border border-line rounded-full cursor-pointer"
+                    className="min-w-[40px] min-h-[40px] flex items-center justify-center text-ink-muted hover:text-ink bg-surface-subtle border border-line rounded-full cursor-pointer"
                   >
                     <Repeat weight="bold" className="w-3.5 h-3.5" />
                   </button>
@@ -597,61 +865,56 @@ export const Home: React.FC = () => {
               </div>
 
               {response.extractedEntities && Object.keys(response.extractedEntities).length > 0 && (
-                <div className="flex items-center flex-wrap gap-2">
+                <div className="flex items-center flex-wrap gap-x-4 gap-y-1 text-xs text-ink-muted">
                   {Object.entries(response.extractedEntities).map(([key, val]) => (
-                    <span
-                      key={key}
-                      className="inline-flex items-center space-x-1.5 text-xs font-medium bg-surface-subtle border border-line text-ink px-2.5 py-1 rounded-full"
-                    >
-                      <Tag weight="duotone" className="w-3.5 h-3.5 text-canopy dark:text-canopy-bright" />
+                    <span key={key} className="inline-flex items-center gap-1.5">
+                      <Tag weight="duotone" className="w-3.5 h-3.5 text-canopy dark:text-canopy-bright shrink-0" />
                       <span>
-                        {key}: <strong>{val}</strong>
+                        {key}: <strong className="text-ink">{val}</strong>
                       </span>
                     </span>
                   ))}
                 </div>
               )}
 
-              <div className="border-l-2 border-canopy pl-4 py-0.5">
-                <p className="text-sm sm:text-base leading-relaxed text-ink font-medium">
-                  {response.responseText}
-                </p>
-              </div>
+              <p className="text-sm sm:text-base leading-relaxed text-ink font-medium max-w-[70ch]">
+                {response.responseText}
+              </p>
 
               {response.priceRecords && response.priceRecords.length > 0 && (
                 <div className="pt-3 border-t border-line space-y-3">
-                  <div className="flex items-center justify-between text-xs">
+                  <div className="flex items-center justify-between text-xs gap-2">
                     <span className="font-display font-bold text-ink">{t('mandiRateCardTitle')}</span>
                     {response.source && (
-                      <span className="font-mono text-ink-muted bg-surface-subtle px-2.5 py-0.5 rounded-full border border-line">
+                      <span className="font-mono text-ink-muted">
                         {response.source}
                       </span>
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-line border-t border-line pt-3 gap-4">
                     {response.priceRecords.map((rec) => (
-                      <div key={rec.id} className="bg-surface-subtle p-4 rounded-2xl border border-line space-y-2.5">
-                        <div className="flex items-center justify-between text-xs">
+                      <div key={rec.id} className="space-y-2.5 pt-2 sm:pt-0 sm:px-2 first:pt-0 first:px-0">
+                        <div className="flex items-center justify-between text-xs gap-2">
                           <span className="font-display font-bold text-ink text-sm">
                             {getRecordCommodityName(rec)}
                             {rec.variety && (
                               <span className="ml-1.5 text-xs font-normal text-ink-muted">
-                                ({rec.variety})
+                                · {rec.variety}
                               </span>
                             )}
                           </span>
-                          <span className="text-[11px] font-mono text-ink-muted">{rec.priceDate}</span>
+                          <span className="text-[11px] font-mono tnum text-ink-muted shrink-0">{rec.priceDate}</span>
                         </div>
-                        <div className="text-xs text-ink-muted flex items-center justify-between">
+                        <div className="text-xs text-ink-muted flex items-center justify-between gap-2">
                           <span>{getRecordMandiName(rec)}, {rec.state}</span>
                           {rec.dataSource && (
-                            <span className="text-[10px] font-mono bg-surface px-1.5 py-0.5 rounded border border-line">
+                            <span className="text-[11px] font-mono text-ink-muted shrink-0">
                               {rec.dataSource}
                             </span>
                           )}
                         </div>
-                        <div className="flex items-baseline justify-between pt-2 border-t border-line">
+                        <div className="flex items-baseline justify-between pt-1">
                           <SlidingNumber
                             value={rec.modalPrice}
                             prefix="₹"
@@ -671,10 +934,11 @@ export const Home: React.FC = () => {
                 </div>
               )}
 
-              <div className="pt-2 border-t border-line flex items-center justify-between text-[11px] text-ink-muted font-mono">
-                <span>{response.engineNotice}</span>
-                <span className="text-canopy dark:text-canopy-bright font-semibold">
-                  ● {t('queryVerifiedStatus')}
+              <div className="pt-2.5 border-t border-line flex items-center justify-between text-xs text-ink-muted flex-wrap gap-2">
+                <span className="font-mono text-[11px]">{response.engineNotice}</span>
+                <span className="inline-flex items-center gap-1.5 text-canopy dark:text-canopy-bright font-semibold">
+                  <CheckCircle weight="fill" className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t('queryVerifiedStatus')}</span>
                 </span>
               </div>
 
@@ -725,8 +989,8 @@ export const Home: React.FC = () => {
       <GsapStaggerGrid className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="gs-stagger-item rounded-3xl border border-line bg-surface p-5 sm:p-6 shadow-subtle ms-card-interactive space-y-2.5">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-mono font-bold text-canopy dark:text-canopy-bright bg-canopy-soft px-2.5 py-0.5 rounded-full border border-canopy/20">
-              01 · VOICE AI
+            <span className="text-xs font-semibold text-canopy dark:text-canopy-bright">
+              01 · {language === 'hi' ? 'वॉइस असिस्टेंट' : language === 'pa' ? 'ਵਾਇਸ ਅਸਿਸਟੈਂਟ' : 'Voice Studio'}
             </span>
             <Microphone weight="duotone" className="w-5 h-5 text-canopy dark:text-canopy-bright" />
           </div>
@@ -742,18 +1006,22 @@ export const Home: React.FC = () => {
               ? 'हिन्दी, पंजाबी, मराठी और 10 भारतीय भाषाओं में सटीक आवाज़ पहचान एवं मंडी भाव।'
               : language === 'pa'
               ? 'ਪੰਜਾਬੀ, ਹਿੰਦੀ ਅਤੇ 10 ਭਾਰਤੀ ਭਾਸ਼ਾਵਾਂ ਵਿੱਚ ਤੁਰੰਤ ਬੋਲ ਕੇ ਮੰਡੀ ਭਾਅ ਜਾਣੋ।'
-              : 'Gnani Prisma STT & Timbre TTS support across 10 Indian agricultural languages.'}
+              : 'Multilingual speech recognition and spoken replies across 10 Indian agricultural languages.'}
           </p>
         </div>
 
-        <div className="gs-stagger-item rounded-3xl border border-line bg-surface p-5 sm:p-6 shadow-subtle ms-card-interactive space-y-2.5">
+        <button
+          type="button"
+          onClick={() => navigate('/compare')}
+          className="gs-stagger-item text-left rounded-3xl border border-line bg-surface p-5 sm:p-6 shadow-subtle ms-card-interactive space-y-2.5 cursor-pointer group"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-mono font-bold text-saffron-text bg-saffron-soft px-2.5 py-0.5 rounded-full border border-saffron/20">
-              02 · APMC LEDGER
+            <span className="text-xs font-semibold text-saffron-text">
+              02 · {language === 'hi' ? 'एपीएमसी तुलना' : language === 'pa' ? 'ਏ.ਪੀ.ਐਮ.ਸੀ. ਤੁਲਨਾ' : 'APMC Ledger'}
             </span>
             <Scales weight="duotone" className="w-5 h-5 text-saffron" />
           </div>
-          <h3 className="font-display font-bold text-sm sm:text-base text-ink">
+          <h3 className="font-display font-bold text-sm sm:text-base text-ink group-hover:text-canopy dark:group-hover:text-canopy-bright transition-colors">
             {language === 'hi'
               ? 'परिवहन के बाद शुद्ध मुनाफे की तुलना'
               : language === 'pa'
@@ -767,7 +1035,7 @@ export const Home: React.FC = () => {
               ? 'ਨੇੜਲੀਆਂ ਮੰਡੀਆਂ ਦੇ ਭਾਅ ਅਤੇ ਕਿਰਾਏ ਤੋਂ ਬਾਅਦ ਅਸਲ ਬਚਤ ਦੀ ਤੁਲਨਾ ਕਰੋ।'
               : 'Compare modal rates, auction spread, and transport-adjusted earnings across yards.'}
           </p>
-        </div>
+        </button>
 
         <button
           type="button"
@@ -775,8 +1043,8 @@ export const Home: React.FC = () => {
           className="gs-stagger-item text-left rounded-3xl border border-line bg-surface p-5 sm:p-6 shadow-subtle ms-card-interactive space-y-2.5 cursor-pointer group"
         >
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-mono font-bold text-canopy dark:text-canopy-bright bg-canopy-soft px-2.5 py-0.5 rounded-full border border-canopy/20">
-              03 · ALL-INDIA CROPS
+            <span className="text-xs font-semibold text-canopy dark:text-canopy-bright">
+              03 · {language === 'hi' ? 'फ़सल ज्ञानकोश' : language === 'pa' ? 'ਫ਼ਸਲ ਗਿਆਨਕੋਸ਼' : 'All-India Crops'}
             </span>
             <Plant weight="duotone" className="w-5 h-5 text-canopy dark:text-canopy-bright" />
           </div>
@@ -785,7 +1053,7 @@ export const Home: React.FC = () => {
               ? 'भारत की सभी प्रमुख फसलों का ज्ञानकोश'
               : language === 'pa'
               ? 'ਭਾਰਤ ਦੀਆਂ ਸਾਰੀਆਂ ਫ਼ਸਲਾਂ ਦਾ ਗਿਆਨਕੋਸ਼'
-              : 'All-India Crop Encyclopedia →'}
+              : 'All-India Crop Encyclopedia'}
           </h3>
           <p className="text-xs text-ink-muted leading-relaxed">
             {language === 'hi'
@@ -797,91 +1065,323 @@ export const Home: React.FC = () => {
         </button>
       </GsapStaggerGrid>
 
-      {/* Monitored APMCs & Recent Queries Grid with GSAP Stagger */}
+      {/* Monitored APMCs Directory & Recent Queries Grid */}
       <GsapStaggerGrid
-        depKey={mandis.length}
-        className="grid grid-cols-1 lg:grid-cols-2 gap-6"
+        depKey={`${mandis.length}-${mandiStateFilter}-${showAllMandis}`}
+        className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch"
       >
-        <div className="gs-stagger-item border border-line rounded-3xl bg-surface p-5 sm:p-6 shadow-subtle space-y-3 ms-card-interactive">
-          <div className="flex items-center justify-between pb-2.5 border-b border-line">
-            <div className="flex items-center space-x-2">
-              <MapPin weight="duotone" className="w-4 h-4 text-saffron" />
-              <h3 className="font-display font-bold text-sm text-ink">{t('nearbyMandisTitle')}</h3>
-            </div>
-            <span className="text-[11px] font-mono text-ink-muted">{mandis.length} APMCs</span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {mandis.slice(0, 4).map((mandi) => (
-              <button
-                key={mandi.id}
-                type="button"
-                onClick={() => setInspectedMandi(mandi)}
-                className="min-h-[52px] p-3 rounded-xl border border-line bg-surface-subtle/50 hover:border-canopy/35 hover:bg-canopy-soft/40 text-left transition-all cursor-pointer flex items-center justify-between"
-              >
-                <div className="min-w-0 pr-2">
-                  <div className="font-semibold text-xs text-ink truncate">
-                    {getMandiName(mandi.code, mandi.nameHi || mandi.nameEn)}
-                  </div>
-                  <div className="text-[11px] text-ink-muted truncate">
-                    {mandi.district}, {mandi.state}
-                  </div>
-                </div>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface text-ink-muted border border-line shrink-0">
-                  {mandi.code}
+        <div className="gs-stagger-item lg:col-span-8 border border-line rounded-3xl bg-surface p-4 sm:p-5 shadow-subtle flex flex-col justify-between gap-3.5 min-w-0">
+          <div className="space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2.5 border-b border-line">
+              <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                <MapPin weight="duotone" className="w-4 h-4 text-saffron shrink-0" />
+                <h3 className="font-display font-bold text-sm sm:text-base text-ink">
+                  {t('nearbyMandisTitle')}
+                </h3>
+                <span className="text-xs font-mono tnum text-ink-muted">
+                  · {mandis.length} APMCs · {mandiStateCounts.length} {language === 'hi' ? 'राज्य' : language === 'pa' ? 'ਰਾਜ' : 'States'}
                 </span>
-              </button>
-            ))}
-          </div>
-        </div>
+              </div>
 
-        <div className="gs-stagger-item border border-line rounded-3xl bg-surface p-5 sm:p-6 shadow-subtle space-y-3 ms-card-interactive">
-          <div className="flex items-center justify-between pb-2.5 border-b border-line">
-            <div className="flex items-center space-x-2">
-              <Clock weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright" />
-              <h3 className="font-display font-bold text-sm text-ink">{t('recentQueriesTitle')}</h3>
+              <div className="relative w-full sm:w-56">
+                <MagnifyingGlass
+                  weight="bold"
+                  className="w-3.5 h-3.5 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                />
+                <input
+                  type="text"
+                  value={mandiSearch}
+                  onChange={(e) => {
+                    setMandiSearch(e.target.value);
+                    setShowAllMandis(false);
+                  }}
+                  placeholder={
+                    language === 'hi'
+                      ? 'मंडी, जिला या राज्य खोजें...'
+                      : language === 'pa'
+                      ? 'ਮੰਡੀ, ਜ਼ਿਲ੍ਹਾ ਜਾਂ ਰਾਜ ਖੋਜੋ...'
+                      : 'Search mandi, district, state...'
+                  }
+                  aria-label="Filter monitored APMC mandis"
+                  data-testid="home-mandi-search"
+                  className="w-full min-h-[36px] pl-8 pr-7 py-1.5 rounded-full bg-surface-subtle border border-line text-xs text-ink placeholder-ink-subtle focus:outline-none focus:border-canopy-bright"
+                />
+                {mandiSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setMandiSearch('')}
+                    aria-label="Clear mandi search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-ink-muted hover:text-ink cursor-pointer"
+                  >
+                    <X weight="bold" className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
             </div>
-            {recentQueries.length > 0 && (
-              <button
-                type="button"
-                onClick={clearRecentQueries}
-                className="text-[11px] text-ink-muted hover:text-red-600 transition-colors cursor-pointer"
+
+            {/* State Quick-Filter Pills */}
+            {mandiStateCounts.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
+                <button
+                  type="button"
+                  data-testid="home-mandi-state-ALL"
+                  onClick={() => {
+                    setMandiStateFilter('ALL');
+                    setShowAllMandis(false);
+                  }}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap border transition-colors cursor-pointer ${
+                    mandiStateFilter === 'ALL'
+                      ? 'bg-canopy text-white border-canopy'
+                      : 'bg-surface-subtle text-ink-muted border-line hover:text-ink'
+                  }`}
+                >
+                  {language === 'hi' ? 'सभी राज्य' : language === 'pa' ? 'ਸਾਰੇ ਰਾਜ' : 'All States'} ({mandis.length})
+                </button>
+                {liveMandiCodeSet.size > 0 && (
+                  <button
+                    type="button"
+                    data-testid="home-mandi-state-LIVE"
+                    onClick={() => {
+                      setMandiStateFilter('LIVE');
+                      setShowAllMandis(false);
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap border transition-colors cursor-pointer ${
+                      mandiStateFilter === 'LIVE'
+                        ? 'bg-canopy text-white border-canopy'
+                        : 'bg-surface-subtle text-canopy dark:text-canopy-bright border-canopy/30 hover:bg-canopy-soft'
+                    }`}
+                  >
+                    {language === 'hi' ? 'आज लाइव' : language === 'pa' ? 'ਅੱਜ ਲਾਈਵ' : 'Live Today'} ({liveMandiCodeSet.size})
+                  </button>
+                )}
+                {mandiStateCounts.slice(0, 14).map(([st, count]) => (
+                  <button
+                    key={st}
+                    type="button"
+                    data-testid={`home-mandi-state-${st}`}
+                    onClick={() => {
+                      setMandiStateFilter(st);
+                      setShowAllMandis(false);
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap border transition-colors cursor-pointer ${
+                      mandiStateFilter === st
+                        ? 'bg-canopy text-white border-canopy font-semibold'
+                        : 'bg-surface-subtle text-ink-muted border-line hover:text-ink'
+                    }`}
+                  >
+                    {st} ({count})
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {loadingMandis ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <div key={i} className="h-[62px] rounded-xl border border-line ms-shimmer" />
+                ))}
+              </div>
+            ) : errorMandis ? (
+              <div className="py-5 px-4 rounded-2xl bg-surface-subtle/60 border border-line text-center space-y-2">
+                <p className="text-xs text-ink-muted">{t('error')}</p>
+                <button
+                  type="button"
+                  onClick={() => refetchMandis()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-canopy text-white text-xs font-semibold cursor-pointer"
+                >
+                  <ArrowCounterClockwise weight="bold" className="w-3.5 h-3.5" />
+                  <span>{t('retry')}</span>
+                </button>
+              </div>
+            ) : visibleMandis.length === 0 ? (
+              <div className="py-5 px-4 rounded-2xl bg-surface-subtle/60 border border-line text-center space-y-2">
+                <p className="text-xs text-ink-muted">
+                  {language === 'hi'
+                    ? 'इस खोज के लिए कोई एपीएमसी मंडी नहीं मिली।'
+                    : 'No APMC mandis match your filter.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMandiSearch('');
+                    setMandiStateFilter('ALL');
+                  }}
+                  className="text-xs font-semibold text-canopy dark:text-canopy-bright hover:underline cursor-pointer"
+                >
+                  {t('filterReset')}
+                </button>
+              </div>
+            ) : (
+              <div
+                className={`grid grid-cols-1 sm:grid-cols-2 gap-x-4 divide-y divide-line ${
+                  showAllMandis ? 'max-h-[420px] overflow-y-auto pr-1' : ''
+                }`}
               >
-                {t('clearRecent')}
-              </button>
+                {visibleMandis.map((mandi) => {
+                  const topRate = topPriceByMandi.get(mandi.code);
+                  return (
+                    <button
+                      key={mandi.id}
+                      type="button"
+                      data-testid={`home-mandi-row-${mandi.code}`}
+                      onClick={() => setInspectedMandi(mandi)}
+                      className="min-h-[56px] px-2.5 py-2.5 rounded-xl hover:bg-surface-subtle/75 text-left transition-colors cursor-pointer flex items-center justify-between gap-2 group"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-xs sm:text-sm text-ink group-hover:text-canopy dark:group-hover:text-canopy-bright truncate">
+                          {getMandiName(mandi.code, mandi.nameHi || mandi.nameEn)}
+                        </div>
+                        <div className="text-[11px] text-ink-muted truncate">
+                          {mandi.district}, {mandi.state}
+                        </div>
+                      </div>
+                      {topRate ? (
+                        <div className="text-right shrink-0">
+                          <div className="text-xs sm:text-sm font-mono font-bold tnum text-canopy dark:text-canopy-bright">
+                            ₹{topRate.modalPrice.toLocaleString('en-IN')}
+                          </div>
+                          <div className="text-[11px] text-ink-muted truncate max-w-[100px]">
+                            {getRecordCommodityName(topRate)}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] font-mono text-ink-muted shrink-0">
+                          {mandi.code}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </div>
 
-          {recentQueries.length === 0 ? (
-            <div className="py-6 text-center text-xs text-ink-muted flex flex-col items-center">
-              <LottieBadge variant="empty" loop className="w-12 h-12 mb-1" />
-              <p>{t('noRecentQueries')}</p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {recentQueries.map((item) => (
+          {!loadingMandis && !errorMandis && visibleMandis.length > 0 && (
+            <div className="flex items-center justify-between pt-2.5 border-t border-line text-xs flex-wrap gap-2">
+              <span className="text-ink-muted font-mono text-[11px]">
+                {language === 'hi'
+                  ? `${filteredMandis.length} में से ${visibleMandis.length} मंडियाँ दिखाई जा रही हैं`
+                  : `Showing ${visibleMandis.length} of ${filteredMandis.length} APMC yards`}
+              </span>
+              <div className="flex items-center gap-3">
+                {filteredMandis.length > 8 && (
+                  <button
+                    type="button"
+                    data-testid="home-mandi-toggle-all"
+                    onClick={() => setShowAllMandis((prev) => !prev)}
+                    className="font-semibold text-canopy dark:text-canopy-bright hover:underline cursor-pointer"
+                  >
+                    {showAllMandis
+                      ? language === 'hi'
+                        ? 'कम दिखाएं'
+                        : 'Show less'
+                      : language === 'hi'
+                      ? `सभी ${filteredMandis.length} मंडियाँ देखें`
+                      : `View all ${filteredMandis.length} APMCs`}
+                  </button>
+                )}
                 <button
-                  key={item.id}
                   type="button"
-                  onClick={() => executeTextQuery(item.query)}
-                  className="w-full text-left p-3 rounded-xl border border-line bg-surface-subtle/50 hover:border-canopy/35 transition-all cursor-pointer"
+                  onClick={() => navigate('/prices')}
+                  className="font-semibold text-ink-muted hover:text-canopy dark:hover:text-canopy-bright inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <div className="flex items-center justify-between text-[11px] font-mono text-ink-muted mb-0.5">
-                    <span className="font-semibold text-canopy dark:text-canopy-bright truncate max-w-[240px]">
-                      &ldquo;{item.query}&rdquo;
-                    </span>
-                    <span className="text-[10px]">
-                      {new Date(item.timestamp).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </span>
-                  </div>
-                  <p className="text-xs text-ink line-clamp-2 leading-relaxed">{item.response}</p>
+                  <span>{t('viewAllRates')}</span>
+                  <ArrowRight weight="bold" className="w-3 h-3" />
                 </button>
-              ))}
+              </div>
             </div>
           )}
+        </div>
+
+        <div className="gs-stagger-item lg:col-span-4 border border-line rounded-3xl bg-surface p-4 sm:p-5 shadow-subtle flex flex-col justify-between gap-3.5 min-w-0">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between pb-2.5 border-b border-line">
+              <div className="flex items-center space-x-2">
+                <Clock weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright shrink-0" />
+                <h3 className="font-display font-bold text-sm text-ink">{t('recentQueriesTitle')}</h3>
+              </div>
+              {recentQueries.length > 0 && (
+                <button
+                  type="button"
+                  onClick={clearRecentQueries}
+                  className="text-[11px] text-ink-muted hover:text-red-600 transition-colors cursor-pointer"
+                >
+                  {t('clearRecent')}
+                </button>
+              )}
+            </div>
+
+            {recentQueries.length === 0 ? (
+              <div className="space-y-2">
+                <p className="text-[11px] text-ink-muted leading-relaxed">
+                  {language === 'hi'
+                    ? 'लोकप्रिय मंडी प्रश्न पर टैप करें — आपके पूछे गए प्रश्न यहाँ सहेजे जाएंगे:'
+                    : language === 'pa'
+                    ? 'ਹੇਠਾਂ ਦਿੱਤੇ ਪ੍ਰਸਿੱਧ ਸਵਾਲ ਤੇ ਟੈਪ ਕਰੋ — ਤੁਹਾਡੇ ਸਵਾਲ ਇੱਥੇ ਦਿਸਣਗੇ:'
+                    : 'Tap any live mandi query below — your asked history appears here:'}
+                </p>
+                {suggestedQueries.slice(0, 5).map((q, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => executeTextQuery(q.text)}
+                    className="w-full text-left p-2.5 rounded-xl border border-line bg-surface-subtle/50 hover:border-canopy/40 hover:bg-canopy-soft/35 transition-all cursor-pointer flex items-center justify-between gap-2 group"
+                  >
+                    <span className="text-xs text-ink group-hover:text-canopy dark:group-hover:text-canopy-bright line-clamp-2">
+                      &ldquo;{q.text}&rdquo;
+                    </span>
+                    <ArrowRight weight="bold" className="w-3.5 h-3.5 text-ink-muted group-hover:text-canopy shrink-0" />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {recentQueries.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => executeTextQuery(item.query)}
+                    className="w-full text-left p-3 rounded-xl border border-line bg-surface-subtle/50 hover:border-canopy/35 transition-all cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between text-[11px] font-mono text-ink-muted mb-0.5 gap-2">
+                      <span className="font-semibold text-canopy dark:text-canopy-bright truncate">
+                        &ldquo;{item.query}&rdquo;
+                      </span>
+                      <span className="text-[10px] shrink-0">
+                        {new Date(item.timestamp).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+                    <p className="text-xs text-ink line-clamp-2 leading-relaxed">{item.response}</p>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="pt-2.5 border-t border-line flex items-center justify-between gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => navigate('/crops')}
+              className="font-semibold text-canopy dark:text-canopy-bright hover:underline cursor-pointer"
+            >
+              {language === 'hi'
+                ? `${commodities.length || 45} फ़सलें देखें`
+                : language === 'pa'
+                ? `${commodities.length || 45} ਫ਼ਸਲਾਂ ਵੇਖੋ`
+                : `Explore ${commodities.length || 45} Crops`}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/compare')}
+              className="font-semibold text-ink-muted hover:text-canopy dark:hover:text-canopy-bright inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>{t('navCompare')}</span>
+              <ArrowRight weight="bold" className="w-3 h-3" />
+            </button>
+          </div>
         </div>
       </GsapStaggerGrid>
 
@@ -909,20 +1409,22 @@ export const Home: React.FC = () => {
               {mandiRates.length === 0 ? (
                 <p className="text-xs text-ink-muted py-4 text-center">{t('noPriceData')}</p>
               ) : (
-                <div className="space-y-2.5">
+                <div className="divide-y divide-line">
                   {mandiRates.slice(0, 4).map((rec) => (
                     <div
                       key={rec.id}
-                      className="p-3.5 rounded-xl bg-surface-subtle border border-line space-y-2"
+                      className="py-3 first:pt-0 last:pb-0 space-y-2"
                     >
-                      <div className="flex items-center justify-between text-xs">
-                        <div className="flex items-center gap-2">
+                      <div className="flex items-center justify-between text-xs gap-2">
+                        <div className="min-w-0">
                           <span className="font-display font-bold text-ink">
                             {getRecordCommodityName(rec)}
                           </span>
-                          {rec.variety && <Badge label={rec.variety} variant="neutral" />}
+                          {rec.variety && (
+                            <span className="ml-1.5 text-ink-muted">· {rec.variety}</span>
+                          )}
                         </div>
-                        <span className="font-mono text-[11px] text-ink-muted">{rec.priceDate}</span>
+                        <span className="font-mono text-[11px] tnum text-ink-muted shrink-0">{rec.priceDate}</span>
                       </div>
                       <PriceSpreadBar
                         minPrice={rec.minPrice}

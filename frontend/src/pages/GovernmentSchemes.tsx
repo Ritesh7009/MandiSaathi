@@ -1,7 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Card } from '@astryxdesign/core/Card';
-import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Divider } from '@astryxdesign/core/Divider';
@@ -11,6 +11,7 @@ import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { useAnimatedLayout } from '@astryxdesign/core/hooks';
 import { useLanguage } from '../context/LanguageContext';
 import { api } from '../services/apiClient';
+import { useWebCmdPage } from '../services/webcmdBridge';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
 import { GsapStaggerGrid } from '../components/ui/MotionPrimitives';
@@ -55,8 +56,9 @@ const isSafeHttpUrl = (url?: string | null): boolean => {
 
 export const GovernmentSchemes: React.FC = () => {
   const { language, t } = useLanguage();
-  const [selectedCategory, setSelectedCategory] = useState<string>('');
-  const [searchTerm, setSearchTerm] = useState<string>('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [selectedCategory, setSelectedCategory] = useState<string>(() => searchParams.get('category') || '');
+  const [searchTerm, setSearchTerm] = useState<string>(() => searchParams.get('search') || '');
   const listContainerRef = useRef<HTMLDivElement>(null);
   const animatedLayout = useAnimatedLayout({ containerRef: listContainerRef });
 
@@ -64,9 +66,14 @@ export const GovernmentSchemes: React.FC = () => {
     { code: '', label: t('allCategories') },
     { code: 'INCOME_SUPPORT', label: t('catIncome') },
     { code: 'CROP_INSURANCE', label: t('catInsurance') },
-    { code: 'SOIL_NUTRIENTS', label: t('catSoil') },
-    { code: 'MARKET_ACCESS', label: t('catMarket') },
     { code: 'CREDIT', label: t('catCredit') },
+    { code: 'MARKET_ACCESS', label: t('catMarket') },
+    { code: 'SOIL_NUTRIENTS', label: t('catSoil') },
+    { code: 'IRRIGATION_ENERGY', label: language === 'hi' ? 'सिंचाई व सोलर' : language === 'pa' ? 'ਸਿੰਚਾਈ ਤੇ ਸੋਲਰ' : 'Irrigation & Solar' },
+    { code: 'INFRASTRUCTURE', label: language === 'hi' ? 'कृषि इंफ्रास्ट्रक्चर' : language === 'pa' ? 'ਖੇਤੀ ਢਾਂਚਾ' : 'Infrastructure' },
+    { code: 'ORGANIC_FARMING', label: language === 'hi' ? 'जैविक खेती' : language === 'pa' ? 'ਜੈਵਿਕ ਖੇਤੀ' : 'Organic Farming' },
+    { code: 'PRICE_SUPPORT', label: language === 'hi' ? 'MSP व मूल्य सहायता' : language === 'pa' ? 'MSP ਸਹਾਇਤਾ' : 'MSP & Price Support' },
+    { code: 'COLLECTIVES', label: language === 'hi' ? 'FPO किसान समूह' : language === 'pa' ? 'FPO ਕਿਸਾਨ ਸਮੂਹ' : 'FPO Collectives' },
   ];
 
   const categoryLabelMap: Record<string, string> = {
@@ -75,6 +82,11 @@ export const GovernmentSchemes: React.FC = () => {
     SOIL_NUTRIENTS: t('catSoil'),
     MARKET_ACCESS: t('catMarket'),
     CREDIT: t('catCredit'),
+    IRRIGATION_ENERGY: language === 'hi' ? 'सिंचाई व सोलर' : language === 'pa' ? 'ਸਿੰਚਾਈ ਤੇ ਸੋਲਰ' : 'Irrigation & Solar',
+    INFRASTRUCTURE: language === 'hi' ? 'कृषि इंफ्रास्ट्रक्चर' : language === 'pa' ? 'ਖੇਤੀ ਢਾਂਚਾ' : 'Infrastructure',
+    ORGANIC_FARMING: language === 'hi' ? 'जैविक खेती' : language === 'pa' ? 'ਜੈਵਿਕ ਖੇਤੀ' : 'Organic Farming',
+    PRICE_SUPPORT: language === 'hi' ? 'MSP व मूल्य सहायता' : language === 'pa' ? 'MSP ਸਹਾਇਤਾ' : 'MSP & Price Support',
+    COLLECTIVES: language === 'hi' ? 'FPO किसान समूह' : language === 'pa' ? 'FPO ਕਿਸਾਨ ਸਮੂਹ' : 'FPO Collectives',
   };
 
   const {
@@ -146,52 +158,106 @@ export const GovernmentSchemes: React.FC = () => {
       ? 'ਸਕੀਮ ਦੀ ਯੋਗਤਾ ਅਤੇ ਅਰਜ਼ੀ ਲਿੰਕ ਅਧਿਕਾਰਤ ਸਰਕਾਰੀ ਪੋਰਟਲ (gov.in / nic.in) ਤੋਂ ਪ੍ਰਮਾਣਿਤ ਹਨ।'
       : 'Scheme eligibility criteria and direct application links are verified against official government portals.';
 
+  useEffect(() => {
+    const next = new URLSearchParams(searchParams);
+    if (selectedCategory) next.set('category', selectedCategory);
+    else next.delete('category');
+    if (searchTerm.trim()) next.set('search', searchTerm.trim());
+    else next.delete('search');
+    if (next.toString() !== searchParams.toString()) {
+      setSearchParams(next, { replace: true });
+    }
+  }, [selectedCategory, searchTerm, searchParams, setSearchParams]);
+
+  useWebCmdPage({
+    page: 'schemes',
+    path: '/schemes',
+    title: 'Government Welfare Schemes',
+    state: {
+      selectedCategory,
+      searchTerm,
+      schemeCount: schemes.length,
+    },
+    selectors: {
+      searchInput: '[data-testid="schemes-search-input"]',
+      resetButton: '[data-testid="schemes-reset-button"]',
+    },
+    tools: [
+      {
+        name: 'search_government_schemes',
+        description: 'Filter verified Indian agricultural welfare schemes by category or search term.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            category: { type: 'string' },
+            search: { type: 'string' },
+          },
+        },
+        execute: ({ category, search }) => {
+          if (typeof category === 'string') setSelectedCategory(category);
+          if (typeof search === 'string') setSearchTerm(search);
+          return {
+            selectedCategory: typeof category === 'string' ? category : selectedCategory,
+            searchTerm: typeof search === 'string' ? search : searchTerm,
+          };
+        },
+      },
+      {
+        name: 'list_visible_schemes',
+        description: 'Return all currently matching Indian agricultural welfare schemes and official links.',
+        inputSchema: { type: 'object', properties: {} },
+        annotations: { readOnlyHint: true },
+        execute: () => ({
+          count: schemes.length,
+          schemes: schemes.map((s) => ({
+            code: s.code,
+            name: getSchemeName(s),
+            category: s.category,
+            officialUrl: s.officialUrl,
+          })),
+        }),
+      },
+    ],
+  });
+
   return (
     <div className="space-y-6 pb-8">
       {/* Editorial Masthead */}
-      <Card padding={6} className="bg-surface">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div className="space-y-2">
-            <div className="flex items-center flex-wrap gap-2">
-              <Badge
-                variant="success"
-                icon={<Bank weight="duotone" className="w-3.5 h-3.5" />}
-                label={t('moreSchemesBadge')}
-              />
-              <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-muted">
-                04 · WELFARE &amp; SUBSIDY DIRECTORY
-              </span>
-            </div>
-            <h1 className="font-display font-semibold text-2xl sm:text-3xl text-ink tracking-tight">
-              {t('schemesTitle')}
-            </h1>
-            <p className="text-sm text-ink-muted max-w-2xl leading-relaxed">
-              {t('schemesSubtitle')}
-            </p>
-          </div>
-
-          <Badge
-            variant="neutral"
-            icon={<ShieldCheck weight="fill" className="w-3.5 h-3.5 text-canopy dark:text-canopy-bright" />}
-            label={`${schemes.length} ${countLabel}`}
-          />
+      <section className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-1">
+        <div className="space-y-1.5">
+          <p className="text-xs font-semibold text-canopy dark:text-canopy-bright">
+            {t('moreSchemesBadge')} · Welfare &amp; Subsidy Directory
+          </p>
+          <h1 className="font-display font-semibold text-2xl sm:text-3xl text-ink tracking-tight">
+            {t('schemesTitle')}
+          </h1>
+          <p className="text-sm text-ink-muted max-w-2xl leading-relaxed">
+            {t('schemesSubtitle')}
+          </p>
         </div>
-      </Card>
+
+        <div className="inline-flex items-center gap-1.5 text-xs font-mono tnum text-ink-muted shrink-0">
+          <ShieldCheck weight="fill" className="w-4 h-4 text-canopy dark:text-canopy-bright shrink-0" />
+          <span>{schemes.length} {countLabel}</span>
+        </div>
+      </section>
 
       {/* Search & Category Filter Card */}
       <Card padding={5} className="bg-surface">
         <div className="space-y-4">
-          <TextInput
-            label={t('searchSchemesPlaceholder')}
-            isLabelHidden
-            value={searchTerm}
-            onChange={setSearchTerm}
-            placeholder={t('searchSchemesPlaceholder')}
-            startIcon={<MagnifyingGlass weight="bold" className="w-4 h-4" />}
-            hasClear
-            size="lg"
-            width="100%"
-          />
+          <div data-testid="schemes-search-input">
+            <TextInput
+              label={t('searchSchemesPlaceholder')}
+              isLabelHidden
+              value={searchTerm}
+              onChange={setSearchTerm}
+              placeholder={t('searchSchemesPlaceholder')}
+              startIcon={<MagnifyingGlass weight="bold" className="w-4 h-4" />}
+              hasClear
+              size="lg"
+              width="100%"
+            />
+          </div>
 
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('allCategories')}>
             {categories.map((cat) => {
@@ -200,6 +266,7 @@ export const GovernmentSchemes: React.FC = () => {
                 <button
                   key={cat.code || 'ALL'}
                   type="button"
+                  data-testid={`schemes-category-${cat.code || 'ALL'}`}
                   aria-pressed={active}
                   onClick={() => setSelectedCategory(cat.code)}
                   className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer border ${
@@ -232,15 +299,17 @@ export const GovernmentSchemes: React.FC = () => {
             description={emptyHint}
             actions={
               (selectedCategory || searchTerm) ? (
-                <Button
-                  label={t('filterReset')}
-                  variant="primary"
-                  icon={<X weight="bold" className="w-3.5 h-3.5" />}
-                  onClick={() => {
-                    setSelectedCategory('');
-                    setSearchTerm('');
-                  }}
-                />
+                <div data-testid="schemes-reset-button">
+                  <Button
+                    label={t('filterReset')}
+                    variant="primary"
+                    icon={<X weight="bold" className="w-3.5 h-3.5" />}
+                    onClick={() => {
+                      setSelectedCategory('');
+                      setSearchTerm('');
+                    }}
+                  />
+                </div>
               ) : undefined
             }
           />
@@ -258,24 +327,28 @@ export const GovernmentSchemes: React.FC = () => {
               const stepLines = parseMultilineItems(getSchemeSteps(scheme), true);
 
               return (
-                <Card key={scheme.id} padding={4} className="gs-stagger-item bg-surface">
+                <Card
+                  key={scheme.id}
+                  padding={4}
+                  className="gs-stagger-item bg-surface"
+                  data-testid={`scheme-card-${scheme.code}`}
+                >
                   <Collapsible
                     defaultIsOpen={idx === 0}
                     animatedLayout={animatedLayout}
                     trigger={
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-left pr-2 w-full">
                         <div className="space-y-1 min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-mono text-[11px] font-semibold text-ink-subtle">
+                          <div className="flex items-baseline gap-2 flex-wrap">
+                            <span className="font-mono tnum text-xs font-semibold text-ink-subtle">
                               {String(idx + 1).padStart(2, '0')}
                             </span>
                             <span className="font-display font-semibold text-base text-ink">
                               {getSchemeName(scheme)}
                             </span>
-                            <Badge
-                              variant="success"
-                              label={categoryLabelMap[scheme.category] || scheme.category}
-                            />
+                            <span className="text-xs font-medium text-canopy dark:text-canopy-bright">
+                              · {categoryLabelMap[scheme.category] || scheme.category}
+                            </span>
                           </div>
                           <p className="text-xs text-ink-muted line-clamp-1">
                             {descLines[0] || getSchemeDescription(scheme)}
@@ -284,18 +357,18 @@ export const GovernmentSchemes: React.FC = () => {
                       </div>
                     }
                   >
-                    <div className="pt-4 space-y-4">
+                    <div className="pt-4 space-y-5">
                       <Divider />
 
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         {/* Overview & Eligibility */}
-                        <div className="rounded-xl bg-surface-subtle/50 border border-line p-4 space-y-3">
+                        <div className="space-y-4">
                           <div className="space-y-1.5">
-                            <h4 className="text-[11px] font-mono font-semibold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
-                              <Bank weight="duotone" className="w-3.5 h-3.5 text-canopy dark:text-canopy-bright" />
+                            <h4 className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                              <Bank weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright" />
                               <span>{overviewHeading}</span>
                             </h4>
-                            <div className="space-y-1.5 text-xs text-ink leading-relaxed">
+                            <div className="space-y-1.5 text-xs text-ink-muted leading-relaxed">
                               {descLines.map((line, i) => (
                                 <p key={i}>{line}</p>
                               ))}
@@ -304,34 +377,28 @@ export const GovernmentSchemes: React.FC = () => {
 
                           <Divider />
 
-                          <div className="space-y-1.5">
-                            <h4 className="text-[11px] font-mono font-semibold uppercase tracking-wider text-canopy dark:text-canopy-bright flex items-center gap-1.5">
-                              <CheckCircle weight="duotone" className="w-3.5 h-3.5" />
+                          <div className="space-y-2">
+                            <h4 className="text-xs font-semibold text-canopy dark:text-canopy-bright flex items-center gap-1.5">
+                              <CheckCircle weight="duotone" className="w-4 h-4" />
                               <span>{t('schemeEligibility')}</span>
                             </h4>
-                            <ul className="space-y-1.5 text-xs text-ink leading-relaxed">
+                            <ul className="space-y-1.5 text-xs text-ink leading-relaxed list-disc pl-4 marker:text-canopy">
                               {eligibilityLines.map((item, i) => (
-                                <li key={i} className="flex items-start gap-2">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-canopy dark:bg-canopy-bright mt-1.5 shrink-0" />
-                                  <span>{item}</span>
-                                </li>
+                                <li key={i}>{item}</li>
                               ))}
                             </ul>
                           </div>
                         </div>
 
                         {/* Required Documents */}
-                        <div className="rounded-xl bg-surface-subtle/50 border border-line p-4 space-y-2.5">
-                          <h4 className="text-[11px] font-mono font-semibold uppercase tracking-wider text-saffron-text flex items-center gap-1.5">
-                            <FileText weight="duotone" className="w-3.5 h-3.5" />
+                        <div className="space-y-2">
+                          <h4 className="text-xs font-semibold text-saffron-text flex items-center gap-1.5">
+                            <FileText weight="duotone" className="w-4 h-4" />
                             <span>{t('schemeDocuments')}</span>
                           </h4>
-                          <ul className="space-y-2 text-xs text-ink leading-relaxed">
+                          <ul className="divide-y divide-line text-xs text-ink leading-relaxed">
                             {documentLines.map((doc, i) => (
-                              <li
-                                key={i}
-                                className="flex items-start gap-2.5 p-2 rounded-lg bg-surface border border-line/70"
-                              >
+                              <li key={i} className="flex items-start gap-2.5 py-2 first:pt-0">
                                 <CheckCircle
                                   weight="fill"
                                   className="w-3.5 h-3.5 text-canopy dark:text-canopy-bright mt-0.5 shrink-0"
@@ -345,19 +412,19 @@ export const GovernmentSchemes: React.FC = () => {
 
                       {/* Application Steps */}
                       {stepLines.length > 0 && (
-                        <div className="rounded-xl bg-surface-subtle/50 border border-line p-4 space-y-3">
-                          <h4 className="text-[11px] font-mono font-semibold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
-                            <ListChecks weight="duotone" className="w-3.5 h-3.5 text-canopy dark:text-canopy-bright" />
+                        <div className="pt-4 border-t border-line space-y-2.5">
+                          <h4 className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                            <ListChecks weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright" />
                             <span>{t('schemeApplication')}</span>
                           </h4>
-                          <ol className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <ol className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2">
                             {stepLines.map((step, i) => (
                               <li
                                 key={i}
-                                className="flex items-start gap-2.5 p-2.5 rounded-lg bg-surface border border-line/70 text-xs text-ink leading-relaxed"
+                                className="flex items-start gap-2.5 text-xs text-ink leading-relaxed"
                               >
-                                <span className="font-mono tnum text-[10px] font-semibold px-1.5 py-0.5 rounded bg-canopy-soft text-canopy dark:text-canopy-bright border border-canopy/20 shrink-0">
-                                  {String(i + 1).padStart(2, '0')}
+                                <span className="font-mono tnum text-xs font-bold text-canopy dark:text-canopy-bright shrink-0">
+                                  {String(i + 1).padStart(2, '0')}.
                                 </span>
                                 <span>{step}</span>
                               </li>

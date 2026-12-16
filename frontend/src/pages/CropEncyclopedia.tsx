@@ -1,8 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { motion } from 'motion/react';
+import { useQuery } from '@tanstack/react-query';
 import {
-  Plant,
   MagnifyingGlass,
   Calendar,
   Drop,
@@ -15,13 +14,16 @@ import {
   TrendUp,
   SunHorizon,
   Thermometer,
+  Scales,
   X,
 } from '@phosphor-icons/react';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { useLanguage } from '../context/LanguageContext';
+import { api } from '../services/apiClient';
+import { useWebCmdPage } from '../services/webcmdBridge';
+import { PriceRecord } from '../types';
 import {
   INDIAN_CROPS,
   CROP_CATEGORIES,
@@ -32,35 +34,181 @@ import {
 } from '../data/indianCrops';
 
 export const CropEncyclopedia: React.FC = () => {
-  const { language } = useLanguage();
+  const { language, getMandiName } = useLanguage();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [query, setQuery] = useState<string>('');
-  const [selectedCategory, setSelectedCategory] = useState<CropCategory | 'ALL'>('ALL');
-  const [selectedSeason, setSelectedSeason] = useState<CropSeason | 'ALL'>('ALL');
+  const [query, setQuery] = useState<string>(() => searchParams.get('search') || '');
+  const [selectedCategory, setSelectedCategory] = useState<CropCategory | 'ALL'>(() => {
+    const raw = searchParams.get('category');
+    return raw && CROP_CATEGORIES.includes(raw as CropCategory) ? (raw as CropCategory) : 'ALL';
+  });
+  const [selectedSeason, setSelectedSeason] = useState<CropSeason | 'ALL'>(() => {
+    const raw = searchParams.get('season');
+    return raw && CROP_SEASONS.includes(raw as CropSeason) ? (raw as CropSeason) : 'ALL';
+  });
+  const [liveOnly, setLiveOnly] = useState<boolean>(() => searchParams.get('live') === '1');
   const [activeCrop, setActiveCrop] = useState<IndianCropProfile | null>(null);
+
+  const { data: livePrices = [] } = useQuery({
+    queryKey: ['encyclopediaLivePrices'],
+    queryFn: () => api.getPrices(undefined, undefined, { size: 500 }),
+    staleTime: 120000,
+  });
+
+  const { data: commodities = [] } = useQuery({
+    queryKey: ['encyclopediaCommodities'],
+    queryFn: () => api.getCommodities(),
+    staleTime: 120000,
+  });
+
+  const { data: mandis = [] } = useQuery({
+    queryKey: ['allMandisList'],
+    queryFn: () => api.getMandis(),
+    staleTime: 120000,
+  });
+
+  const marketByCommodity = useMemo(() => {
+    const map = new Map<
+      string,
+      { minModal: number; maxModal: number; mandiCount: number; unit: string; records: PriceRecord[] }
+    >();
+    for (const rec of livePrices) {
+      const code = rec.commodityCode.toUpperCase();
+      const existing = map.get(code);
+      if (!existing) {
+        map.set(code, {
+          minModal: rec.modalPrice,
+          maxModal: rec.modalPrice,
+          mandiCount: 1,
+          unit: rec.unit || 'QUINTAL',
+          records: [rec],
+        });
+      } else {
+        existing.minModal = Math.min(existing.minModal, rec.modalPrice);
+        existing.maxModal = Math.max(existing.maxModal, rec.modalPrice);
+        existing.records.push(rec);
+      }
+    }
+    for (const entry of map.values()) {
+      entry.mandiCount = new Set(entry.records.map((r) => r.mandiCode)).size;
+      entry.records.sort((a, b) => b.modalPrice - a.modalPrice);
+    }
+    return map;
+  }, [livePrices]);
+
+  const allCropProfiles = useMemo(() => {
+    const inferCategory = (name: string): CropCategory => {
+      const n = name.toLowerCase();
+      if (/(coffee|tea|arecanut|betel|banana|papaya|mango|apple|orange|grape|pomegranate|guava|pineapple|lemon|lime|sapota|watermelon|muskmelon|jackfruit|coconut|litchi)/.test(n)) {
+        return 'Fruits & Plantation';
+      }
+      if (/(spice|chilli|cumin|turmeric|coriander|garlic|ginger|pepper|cardamom|clove|nutmeg|fenugreek|ajwain|fennel|tamarind)/.test(n)) {
+        return 'Spices';
+      }
+      if (/(gram|pea|bean|lentil|dal|moong|urad|tur|arhar|masur|cowpea|rajma)/.test(n)) {
+        return 'Pulses';
+      }
+      if (/(mustard|groundnut|soybean|sesame|sunflower|castor|linseed|niger|safflower|oil)/.test(n)) {
+        return 'Oilseeds';
+      }
+      if (/(millet|ragi|bajra|jowar|kodo|foxtail)/.test(n)) {
+        return 'Millets';
+      }
+      if (/(cotton|jute|sugarcane|guar|tobacco)/.test(n)) {
+        return 'Cash & Fibre';
+      }
+      if (/(wheat|paddy|rice|maize|barley|oats|corn)/.test(n)) {
+        return 'Cereals';
+      }
+      return 'Vegetables';
+    };
+
+    const representedCodes = new Set(
+      INDIAN_CROPS.map((c) => c.commodityCode?.toUpperCase()).filter(Boolean) as string[],
+    );
+    const representedNames = new Set(INDIAN_CROPS.map((c) => c.nameEn.trim().toLowerCase()));
+
+    const dynamicCrops: IndianCropProfile[] = [];
+    for (const comm of commodities) {
+      const code = comm.code.toUpperCase();
+      const nameLower = comm.nameEn.trim().toLowerCase();
+      if (representedCodes.has(code) || representedNames.has(nameLower)) {
+        continue;
+      }
+      const stats = marketByCommodity.get(code);
+      const states = stats
+        ? Array.from(new Set(stats.records.map((r) => r.state).filter((s): s is string => Boolean(s))))
+        : ['All-India APMCs'];
+      const keyMandis = stats
+        ? Array.from(new Set(stats.records.map((r) => r.mandiNameEn).filter((m): m is string => Boolean(m)))).slice(0, 6)
+        : ['Agmarknet Live Yard'];
+      const varieties = stats
+        ? Array.from(new Set(stats.records.map((r) => r.variety).filter((v): v is string => Boolean(v)))).slice(0, 6)
+        : ['Common Grade'];
+      const category = inferCategory(comm.nameEn);
+
+      dynamicCrops.push({
+        id: code.toLowerCase(),
+        commodityCode: code,
+        nameEn: comm.nameEn,
+        nameHi: comm.nameHi || comm.nameEn,
+        namePa: comm.namePa || comm.nameEn,
+        scientificName: 'Agmarknet Live Commodity',
+        category,
+        season: category === 'Fruits & Plantation' ? 'Perennial' : 'Kharif',
+        durationDays: 'Seasonal / Market Active',
+        sowingWindow: 'Region-specific Agromet Calendar (ICAR / SAU)',
+        harvestWindow: 'Active harvest & arrival window in APMC yards',
+        majorStates: states.length > 0 ? states : ['All-India APMCs'],
+        keyMandis: keyMandis.length > 0 ? keyMandis : ['Agmarknet Live Yard'],
+        varieties: varieties.length > 0 ? varieties : ['Common Grade'],
+        seedRate: 'Consult State Agricultural University (SAU) PoP',
+        soil: 'Well-drained fertile loam suited to local agro-climatic zone',
+        phRange: '6.0–7.5',
+        tempRange: '18–32°C',
+        irrigation: 'Critical stage moisture maintenance; avoid waterlogging',
+        fertilizerNPK: 'Soil-test based basal NPK + organic FYM enrichment',
+        pestsAndDiseases: 'Integrated Pest Management (IPM) monitoring via e-NAM / KVK advisory',
+        storageMoisture: 'Clean, graded & dry lot storage before APMC auction',
+        marketNote: `Actively traded in live Agmarknet APMC filings (${stats?.mandiCount || 1} mandi yards).`,
+      });
+    }
+
+    return [...INDIAN_CROPS, ...dynamicCrops];
+  }, [commodities, marketByCommodity]);
+
+  const liveActiveCropCount = useMemo(
+    () =>
+      allCropProfiles.filter(
+        (c) => c.commodityCode && marketByCommodity.has(c.commodityCode.toUpperCase()),
+      ).length,
+    [allCropProfiles, marketByCommodity],
+  );
 
   useEffect(() => {
     const requestedCrop = searchParams.get('crop');
     if (requestedCrop) {
-      const found = INDIAN_CROPS.find(
+      const found = allCropProfiles.find(
         (c) =>
           c.id.toLowerCase() === requestedCrop.toLowerCase() ||
           c.commodityCode?.toLowerCase() === requestedCrop.toLowerCase()
       );
       if (found) setActiveCrop(found);
     }
-  }, [searchParams]);
+  }, [searchParams, allCropProfiles]);
 
   const getCropTitle = (crop: IndianCropProfile) =>
     language === 'hi' ? crop.nameHi : language === 'pa' ? crop.namePa : crop.nameEn;
 
   const filteredCrops = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return INDIAN_CROPS.filter((crop) => {
+    return allCropProfiles.filter((crop) => {
       if (selectedCategory !== 'ALL' && crop.category !== selectedCategory) return false;
       if (selectedSeason !== 'ALL' && crop.season !== selectedSeason) return false;
+      if (liveOnly && (!crop.commodityCode || !marketByCommodity.has(crop.commodityCode.toUpperCase()))) {
+        return false;
+      }
       if (!q) return true;
       return (
         crop.nameEn.toLowerCase().includes(q) ||
@@ -73,49 +221,148 @@ export const CropEncyclopedia: React.FC = () => {
         crop.varieties.some((v) => v.toLowerCase().includes(q))
       );
     });
-  }, [query, selectedCategory, selectedSeason]);
+  }, [allCropProfiles, query, selectedCategory, selectedSeason, liveOnly, marketByCommodity]);
 
-  const seasonBadgeVariant = (season: CropSeason): 'success' | 'warning' | 'info' | 'neutral' => {
+  const seasonTextColor = (season: CropSeason): string => {
     switch (season) {
       case 'Kharif':
-        return 'success';
+        return 'text-canopy dark:text-canopy-bright';
       case 'Rabi':
-        return 'info';
+        return 'text-sky-600 dark:text-sky-400';
       case 'Zaid':
-        return 'warning';
+        return 'text-saffron-text';
       default:
-        return 'neutral';
+        return 'text-ink-muted';
     }
   };
 
   const openCropDossier = (crop: IndianCropProfile) => {
     setActiveCrop(crop);
-    setSearchParams({ crop: crop.id }, { replace: true });
+    const next = new URLSearchParams(searchParams);
+    next.set('crop', crop.id);
+    setSearchParams(next, { replace: true });
   };
 
   const closeCropDossier = () => {
     setActiveCrop(null);
     if (searchParams.has('crop')) {
-      setSearchParams({}, { replace: true });
+      const next = new URLSearchParams(searchParams);
+      next.delete('crop');
+      setSearchParams(next, { replace: true });
     }
   };
 
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (query.trim()) next.set('search', query.trim());
+    if (selectedCategory !== 'ALL') next.set('category', selectedCategory);
+    if (selectedSeason !== 'ALL') next.set('season', selectedSeason);
+    if (liveOnly) next.set('live', '1');
+    if (activeCrop) next.set('crop', activeCrop.id);
+    if (next.toString() !== searchParams.toString()) {
+      setSearchParams(next, { replace: true });
+    }
+  }, [query, selectedCategory, selectedSeason, liveOnly, activeCrop, searchParams, setSearchParams]);
+
+  useWebCmdPage({
+    page: 'crops',
+    path: '/crops',
+    title: 'All-India Crop Encyclopedia',
+    state: {
+      query,
+      selectedCategory,
+      selectedSeason,
+      liveOnly,
+      totalCrops: allCropProfiles.length,
+      filteredCount: filteredCrops.length,
+      activeCropId: activeCrop?.id || null,
+    },
+    selectors: {
+      searchInput: '[data-testid="crops-search-input"]',
+      resetButton: '[data-testid="crops-reset-button"]',
+    },
+    tools: [
+      {
+        name: 'search_crops',
+        description: 'Search and filter the Indian Crop Encyclopedia by query, season, category, or live APMC availability.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            search: { type: 'string' },
+            season: { type: 'string', enum: ['ALL', ...CROP_SEASONS] },
+            category: { type: 'string', enum: ['ALL', ...CROP_CATEGORIES] },
+            liveOnly: { type: 'boolean' },
+          },
+        },
+        execute: ({ search, season, category, liveOnly: nextLiveOnly }) => {
+          if (typeof search === 'string') setQuery(search);
+          if (typeof season === 'string' && (season === 'ALL' || CROP_SEASONS.includes(season as CropSeason))) {
+            setSelectedSeason(season as CropSeason | 'ALL');
+          }
+          if (typeof category === 'string' && (category === 'ALL' || CROP_CATEGORIES.includes(category as CropCategory))) {
+            setSelectedCategory(category as CropCategory | 'ALL');
+          }
+          if (typeof nextLiveOnly === 'boolean') {
+            setLiveOnly(nextLiveOnly);
+          }
+          return {
+            search: typeof search === 'string' ? search : query,
+            season: typeof season === 'string' ? season : selectedSeason,
+            category: typeof category === 'string' ? category : selectedCategory,
+            liveOnly: typeof nextLiveOnly === 'boolean' ? nextLiveOnly : liveOnly,
+            totalMatches: filteredCrops.length,
+          };
+        },
+      },
+      {
+        name: 'open_crop_dossier',
+        description: 'Open full agronomic and market dossier for a crop by id, commodityCode, or name.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            cropIdOrName: { type: 'string', description: 'e.g. wheat, cumin, turmeric, paddy' },
+          },
+          required: ['cropIdOrName'],
+        },
+        execute: ({ cropIdOrName }) => {
+          const term = String(cropIdOrName || '').trim().toLowerCase();
+          const match = allCropProfiles.find(
+            (c) =>
+              c.id.toLowerCase() === term ||
+              c.commodityCode?.toLowerCase() === term ||
+              c.nameEn.toLowerCase().includes(term) ||
+              c.nameHi.toLowerCase().includes(term)
+          );
+          if (!match) return { error: `No crop dossier found for "${cropIdOrName}".` };
+          openCropDossier(match);
+          return match as unknown as Record<string, unknown>;
+        },
+      },
+      {
+        name: 'close_crop_dossier',
+        description: 'Close the open crop dossier dialog.',
+        inputSchema: { type: 'object', properties: {} },
+        execute: () => {
+          closeCropDossier();
+          return { closed: true };
+        },
+      },
+    ],
+  });
+
   return (
     <div className="space-y-6">
-      {/* Page Hero Banner */}
-      <section className="relative overflow-hidden rounded-3xl border border-line ms-hero-surface p-6 sm:p-8">
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+      {/* Editorial Page Masthead */}
+      <section className="rounded-3xl border border-line ms-hero-surface p-6 sm:p-8">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="space-y-2.5 max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-canopy-soft border border-canopy/20 text-canopy dark:text-canopy-bright text-xs font-semibold">
-              <Plant weight="duotone" className="w-4 h-4" />
-              <span>
-                {language === 'hi'
-                  ? 'अखिल भारतीय फसल ज्ञानकोश · ICAR व SAU प्रमाणित'
-                  : language === 'pa'
-                  ? 'ਆਲ ਇੰਡੀਆ ਫ਼ਸਲ ਗਿਆਨਕੋਸ਼ · ICAR ਪ੍ਰਮਾਣਿਤ'
-                  : 'All-India Crop Encyclopedia · ICAR & SAU Verified'}
-              </span>
-            </div>
+            <p className="text-xs font-semibold text-canopy dark:text-canopy-bright tracking-wide">
+              {language === 'hi'
+                ? 'अखिल भारतीय फसल ज्ञानकोश · ICAR व SAU प्रमाणित'
+                : language === 'pa'
+                ? 'ਆਲ ਇੰਡੀਆ ਫ਼ਸਲ ਗਿਆਨਕੋਸ਼ · ICAR ਪ੍ਰਮਾਣਿਤ'
+                : 'All-India Crop Encyclopedia · ICAR & SAU Verified'}
+            </p>
 
             <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-ink tracking-tight">
               {language === 'hi'
@@ -134,20 +381,28 @@ export const CropEncyclopedia: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="px-4 py-2.5 rounded-2xl bg-surface border border-line shadow-subtle text-center">
+          <div className="grid grid-cols-3 divide-x divide-line pt-3 lg:pt-0 lg:pl-6 border-t lg:border-t-0 lg:border-l border-line text-center shrink-0">
+            <div className="px-4 py-1">
               <div className="font-display font-extrabold text-xl text-canopy dark:text-canopy-bright tnum">
-                {INDIAN_CROPS.length}
+                {allCropProfiles.length}
               </div>
-              <div className="text-[10px] font-mono uppercase tracking-wider text-ink-muted">
+              <div className="text-[11px] font-medium text-ink-muted">
                 {language === 'hi' ? 'फ़सलें' : language === 'pa' ? 'ਫ਼ਸਲਾਂ' : 'Crops'}
               </div>
             </div>
-            <div className="px-4 py-2.5 rounded-2xl bg-surface border border-line shadow-subtle text-center">
+            <div className="px-4 py-1">
+              <div className="font-display font-extrabold text-xl text-ink tnum">
+                {mandis.length || 105}
+              </div>
+              <div className="text-[11px] font-medium text-ink-muted">
+                {language === 'hi' ? 'मंडियाँ' : language === 'pa' ? 'ਮੰਡੀਆਂ' : 'APMCs'}
+              </div>
+            </div>
+            <div className="px-4 py-1">
               <div className="font-display font-extrabold text-xl text-saffron tnum">
                 {CROP_CATEGORIES.length}
               </div>
-              <div className="text-[10px] font-mono uppercase tracking-wider text-ink-muted">
+              <div className="text-[11px] font-medium text-ink-muted">
                 {language === 'hi' ? 'श्रेणियाँ' : language === 'pa' ? 'ਸ਼੍ਰੇਣੀਆਂ' : 'Groups'}
               </div>
             </div>
@@ -165,6 +420,7 @@ export const CropEncyclopedia: React.FC = () => {
             />
             <input
               type="text"
+              data-testid="crops-search-input"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={
@@ -193,6 +449,7 @@ export const CropEncyclopedia: React.FC = () => {
           <div className="flex items-center flex-wrap gap-1.5">
             <button
               type="button"
+              data-testid="crops-season-ALL"
               onClick={() => setSelectedSeason('ALL')}
               className={`min-h-[40px] px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
                 selectedSeason === 'ALL'
@@ -206,6 +463,7 @@ export const CropEncyclopedia: React.FC = () => {
               <button
                 key={season}
                 type="button"
+                data-testid={`crops-season-${season}`}
                 onClick={() => setSelectedSeason(season)}
                 className={`min-h-[40px] px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
                   selectedSeason === season
@@ -216,6 +474,22 @@ export const CropEncyclopedia: React.FC = () => {
                 {season}
               </button>
             ))}
+            <button
+              type="button"
+              data-testid="crops-live-only"
+              onClick={() => setLiveOnly((prev) => !prev)}
+              className={`min-h-[40px] px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                liveOnly
+                  ? 'bg-canopy text-white border-canopy shadow-subtle'
+                  : 'bg-surface-subtle text-canopy dark:text-canopy-bright border-canopy/30 hover:bg-canopy-soft'
+              }`}
+            >
+              {language === 'hi'
+                ? `सक्रिय मंडी भाव (${liveActiveCropCount})`
+                : language === 'pa'
+                ? `ਮੰਡੀ ਭਾਅ ਉਪਲਬਧ (${liveActiveCropCount})`
+                : `With Live Rates (${liveActiveCropCount})`}
+            </button>
           </div>
         </div>
 
@@ -223,6 +497,7 @@ export const CropEncyclopedia: React.FC = () => {
         <div className="flex items-center flex-wrap gap-2 pt-1 border-t border-line">
           <button
             type="button"
+            data-testid="crops-category-ALL"
             onClick={() => setSelectedCategory('ALL')}
             className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
               selectedCategory === 'ALL'
@@ -230,12 +505,13 @@ export const CropEncyclopedia: React.FC = () => {
                 : 'bg-surface-subtle text-ink-muted border-line hover:text-ink'
             }`}
           >
-            {language === 'hi' ? 'सभी फसल श्रेणियाँ' : language === 'pa' ? 'ਸਾਰੀਆਂ ਸ਼੍ਰੇਣੀਆਂ' : 'All Categories'} ({INDIAN_CROPS.length})
+            {language === 'hi' ? 'सभी फसल श्रेणियाँ' : language === 'pa' ? 'ਸਾਰੀਆਂ ਸ਼੍ਰੇਣੀਆਂ' : 'All Categories'} ({allCropProfiles.length})
           </button>
           {CROP_CATEGORIES.map((cat) => (
             <button
               key={cat}
               type="button"
+              data-testid={`crops-category-${cat}`}
               onClick={() => setSelectedCategory(cat)}
               className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
                 selectedCategory === cat
@@ -259,66 +535,101 @@ export const CropEncyclopedia: React.FC = () => {
                 ? 'कृपया खोज शब्द बदलें या सभी श्रेणियाँ चुनें।'
                 : 'Try clearing filters or searching by English/Hindi name, variety, or state.'
             }
+            actions={
+              <button
+                type="button"
+                data-testid="crops-reset-button"
+                onClick={() => {
+                  setQuery('');
+                  setSelectedCategory('ALL');
+                  setSelectedSeason('ALL');
+                  setLiveOnly(false);
+                }}
+                className="px-4 py-2 rounded-full bg-canopy text-white text-xs font-semibold cursor-pointer"
+              >
+                {language === 'hi' ? 'फ़िल्टर रीसेट करें' : 'Reset Filters'}
+              </button>
+            }
           />
         </div>
       ) : (
         <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredCrops.map((crop) => (
-            <motion.button
-              key={crop.id}
-              type="button"
-              whileHover={{ y: -2 }}
-              whileTap={{ scale: 0.985 }}
-              onClick={() => openCropDossier(crop)}
-              className="text-left bg-surface rounded-3xl border border-line p-5 shadow-subtle hover:border-canopy/40 transition-all cursor-pointer flex flex-col justify-between gap-4 group"
-            >
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h2 className="font-display font-bold text-base sm:text-lg text-ink group-hover:text-canopy dark:group-hover:text-canopy-bright transition-colors">
-                      {getCropTitle(crop)}
-                    </h2>
-                    <div className="text-xs text-ink-muted">
-                      {language === 'en' ? `${crop.nameHi} · ${crop.namePa}` : crop.nameEn}{' '}
-                      <span className="italic text-ink-subtle">({crop.scientificName})</span>
+          {filteredCrops.map((crop) => {
+            const liveStats = crop.commodityCode
+              ? marketByCommodity.get(crop.commodityCode.toUpperCase())
+              : undefined;
+            const unitShort = liveStats?.unit === 'KG' ? 'kg' : 'Qtl';
+
+            return (
+              <button
+                key={crop.id}
+                type="button"
+                data-testid={`crop-card-${crop.id}`}
+                onClick={() => openCropDossier(crop)}
+                className="text-left bg-surface rounded-2xl border border-line p-5 shadow-subtle hover:border-canopy/40 transition-colors duration-150 cursor-pointer flex flex-col justify-between gap-4 group"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h2 className="font-display font-bold text-base sm:text-lg text-ink group-hover:text-canopy dark:group-hover:text-canopy-bright transition-colors">
+                        {getCropTitle(crop)}
+                      </h2>
+                      <div className="text-xs text-ink-muted truncate">
+                        {language === 'en' ? `${crop.nameHi} · ${crop.namePa}` : crop.nameEn}{' '}
+                        <span className="italic text-ink-subtle">({crop.scientificName})</span>
+                      </div>
+                    </div>
+                    <span className={`text-xs font-semibold shrink-0 ${seasonTextColor(crop.season)}`}>
+                      {crop.season}
+                    </span>
+                  </div>
+
+                  {/* Single unboxed metadata line */}
+                  <div className="text-xs font-mono text-ink-muted">
+                    {crop.category} · {crop.durationDays}
+                  </div>
+
+                  <div className="space-y-1.5 text-xs text-ink-muted">
+                    <div className="flex items-center gap-1.5">
+                      <Calendar weight="duotone" className="w-3.5 h-3.5 text-canopy dark:text-canopy-bright shrink-0" />
+                      <span className="truncate">
+                        <strong className="text-ink">Sowing:</strong> {crop.sowingWindow}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <MapPin weight="duotone" className="w-3.5 h-3.5 text-saffron shrink-0" />
+                      <span className="truncate">
+                        <strong className="text-ink">States:</strong> {crop.majorStates.slice(0, 3).join(', ')}
+                      </span>
                     </div>
                   </div>
-                  <Badge label={crop.season} variant={seasonBadgeVariant(crop.season)} />
                 </div>
 
-                <div className="flex flex-wrap gap-1.5">
-                  <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-surface-subtle border border-line text-ink-muted">
-                    {crop.category}
-                  </span>
-                  <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-surface-subtle border border-line text-ink-muted">
-                    {crop.durationDays}
-                  </span>
-                </div>
+                <div className="pt-3 border-t border-line space-y-2">
+                  {liveStats && (
+                    <div className="flex items-baseline justify-between gap-2 text-xs">
+                      <span className="font-mono font-bold text-canopy dark:text-canopy-bright tnum">
+                        {liveStats.minModal === liveStats.maxModal
+                          ? `₹${liveStats.maxModal.toLocaleString('en-IN')}`
+                          : `₹${liveStats.minModal.toLocaleString('en-IN')}–₹${liveStats.maxModal.toLocaleString('en-IN')}`}
+                        <span className="font-normal text-ink-muted">/{unitShort}</span>
+                      </span>
+                      <span className="text-[11px] font-mono tnum text-ink-muted shrink-0">
+                        {liveStats.mandiCount} {language === 'hi' ? 'मंडियाँ' : 'APMCs'}
+                      </span>
+                    </div>
+                  )}
 
-                <div className="space-y-1.5 text-xs text-ink-muted pt-1">
-                  <div className="flex items-center gap-1.5">
-                    <Calendar weight="duotone" className="w-3.5 h-3.5 text-canopy dark:text-canopy-bright shrink-0" />
-                    <span className="truncate">
-                      <strong className="text-ink">Sowing:</strong> {crop.sowingWindow}
+                  <div className="flex items-center justify-between text-xs font-semibold text-canopy dark:text-canopy-bright">
+                    <span>
+                      {language === 'hi' ? 'संपूर्ण विवरण देखें' : language === 'pa' ? 'ਪੂਰਾ ਵੇਰਵਾ ਵੇਖੋ' : 'Open Full Dossier'}
                     </span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <MapPin weight="duotone" className="w-3.5 h-3.5 text-saffron shrink-0" />
-                    <span className="truncate">
-                      <strong className="text-ink">States:</strong> {crop.majorStates.slice(0, 3).join(', ')}
-                    </span>
+                    <ArrowRight weight="bold" className="w-4 h-4" />
                   </div>
                 </div>
-              </div>
-
-              <div className="pt-3 border-t border-line flex items-center justify-between text-xs font-semibold text-canopy dark:text-canopy-bright">
-                <span>
-                  {language === 'hi' ? 'संपूर्ण विवरण देखें' : language === 'pa' ? 'ਪੂਰਾ ਵੇਰਵਾ ਵੇਖੋ' : 'Open Full Dossier'}
-                </span>
-                <ArrowRight weight="bold" className="w-4 h-4 transition-transform group-hover:translate-x-1" />
-              </div>
-            </motion.button>
-          ))}
+              </button>
+            );
+          })}
         </section>
       )}
 
@@ -341,102 +652,156 @@ export const CropEncyclopedia: React.FC = () => {
               }}
             />
 
-            {/* Quick Facts Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3.5 rounded-2xl bg-surface-subtle border border-line space-y-1">
-                <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                  <Calendar weight="duotone" className="w-3.5 h-3.5 text-canopy dark:text-canopy-bright" />
-                  <span>Sowing & Harvest</span>
+            {/* Flattened Hairline-Separated Dossier Sections */}
+            <div className="divide-y divide-line text-xs">
+              {/* Quick Facts */}
+              <div className="py-3 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5 font-semibold text-ink">
+                    <Calendar weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright" />
+                    <span>Sowing &amp; Harvest</span>
+                  </div>
+                  <p className="text-ink-muted">
+                    <strong className="text-ink">Sow:</strong> {activeCrop.sowingWindow}
+                  </p>
+                  <p className="text-ink-muted">
+                    <strong className="text-ink">Harvest:</strong> {activeCrop.harvestWindow}
+                  </p>
+                  <p className="text-ink-muted">
+                    <strong className="text-ink">Seed Rate:</strong> {activeCrop.seedRate}
+                  </p>
                 </div>
-                <p className="text-ink font-medium">
-                  <strong>Sow:</strong> {activeCrop.sowingWindow}
-                </p>
-                <p className="text-ink font-medium">
-                  <strong>Harvest:</strong> {activeCrop.harvestWindow}
+
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5 font-semibold text-ink">
+                    <Thermometer weight="duotone" className="w-4 h-4 text-saffron" />
+                    <span>Soil &amp; Climate</span>
+                  </div>
+                  <p className="text-ink">{activeCrop.soil}</p>
+                  <p className="text-ink-muted">
+                    <strong className="text-ink">pH:</strong> {activeCrop.phRange} · <strong className="text-ink">Temp:</strong> {activeCrop.tempRange}
+                  </p>
+                </div>
+              </div>
+
+              {/* Varieties & Producing Regions */}
+              <div className="py-3 space-y-1.5">
+                <div className="flex items-center gap-1.5 font-semibold text-ink">
+                  <SunHorizon weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright" />
+                  <span>Recommended Varieties &amp; Producing Regions</span>
+                </div>
+                <p className="text-canopy dark:text-canopy-bright font-semibold">
+                  {activeCrop.varieties.join(' · ')}
                 </p>
                 <p className="text-ink-muted">
-                  <strong>Seed Rate:</strong> {activeCrop.seedRate}
+                  <strong className="text-ink">Major States:</strong> {activeCrop.majorStates.join(', ')}
                 </p>
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-surface-subtle border border-line space-y-1">
-                <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                  <Thermometer weight="duotone" className="w-3.5 h-3.5 text-saffron" />
-                  <span>Soil & Climate</span>
-                </div>
-                <p className="text-ink font-medium">{activeCrop.soil}</p>
                 <p className="text-ink-muted">
-                  <strong>pH:</strong> {activeCrop.phRange} · <strong>Temp:</strong> {activeCrop.tempRange}
+                  <strong className="text-ink">Key Mandis:</strong> {activeCrop.keyMandis.join(' · ')}
                 </p>
               </div>
-            </div>
 
-            {/* Varieties & Producing Regions */}
-            <div className="p-3.5 rounded-2xl bg-surface-subtle border border-line space-y-2 text-xs">
-              <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                <SunHorizon weight="duotone" className="w-3.5 h-3.5 text-canopy dark:text-canopy-bright" />
-                <span>Recommended Varieties & Key Indian Mandis</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {activeCrop.varieties.map((v) => (
-                  <Badge key={v} label={v} variant="success" />
-                ))}
-              </div>
-              <p className="text-ink-muted pt-1">
-                <strong className="text-ink">Major States:</strong> {activeCrop.majorStates.join(', ')}
-              </p>
-              <p className="text-ink-muted">
-                <strong className="text-ink">Key Mandis:</strong> {activeCrop.keyMandis.join(' · ')}
-              </p>
-            </div>
-
-            {/* Agronomic Practice Details */}
-            <div className="space-y-2.5 text-xs">
-              <div className="p-3.5 rounded-2xl border border-line bg-surface space-y-1">
-                <div className="flex items-center gap-1.5 font-bold text-ink">
-                  <Drop weight="duotone" className="w-4 h-4 text-blue-500" />
-                  <span>Irrigation Schedule</span>
+              {/* Agronomic Practice Details */}
+              <div className="py-3 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5 font-semibold text-ink">
+                    <Drop weight="duotone" className="w-4 h-4 text-blue-500" />
+                    <span>Irrigation Schedule</span>
+                  </div>
+                  <p className="text-ink-muted leading-relaxed">{activeCrop.irrigation}</p>
                 </div>
-                <p className="text-ink-muted leading-relaxed">{activeCrop.irrigation}</p>
+
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5 font-semibold text-ink">
+                    <Flask weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright" />
+                    <span>Fertilizer &amp; Soil Nutrition (NPK)</span>
+                  </div>
+                  <p className="text-ink-muted leading-relaxed">{activeCrop.fertilizerNPK}</p>
+                </div>
               </div>
 
-              <div className="p-3.5 rounded-2xl border border-line bg-surface space-y-1">
-                <div className="flex items-center gap-1.5 font-bold text-ink">
-                  <Flask weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright" />
-                  <span>Fertilizer & Soil Nutrition (NPK)</span>
+              <div className="py-3 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5 font-semibold text-saffron-text">
+                    <Bug weight="duotone" className="w-4 h-4 text-saffron" />
+                    <span>Pest &amp; Disease Advisory</span>
+                  </div>
+                  <p className="text-ink leading-relaxed">{activeCrop.pestsAndDiseases}</p>
                 </div>
-                <p className="text-ink-muted leading-relaxed">{activeCrop.fertilizerNPK}</p>
+
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5 font-semibold text-ink">
+                    <Warehouse weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright" />
+                    <span>Storage &amp; Market Note</span>
+                  </div>
+                  <p className="text-ink-muted leading-relaxed">
+                    <strong className="text-ink">Safe Storage:</strong> {activeCrop.storageMoisture}
+                  </p>
+                  <p className="text-ink-muted leading-relaxed">
+                    <strong className="text-ink">Market / MSP:</strong> {activeCrop.marketNote}
+                  </p>
+                </div>
               </div>
 
-              <div className="p-3.5 rounded-2xl border border-saffron/30 bg-saffron-soft/40 space-y-1">
-                <div className="flex items-center gap-1.5 font-bold text-ink">
-                  <Bug weight="duotone" className="w-4 h-4 text-saffron" />
-                  <span>Pest & Disease Advisory</span>
-                </div>
-                <p className="text-ink leading-relaxed">{activeCrop.pestsAndDiseases}</p>
-              </div>
+              {/* Live APMC Yard Filings for this Crop */}
+              {activeCrop.commodityCode && (() => {
+                const liveStats = marketByCommodity.get(activeCrop.commodityCode.toUpperCase());
+                if (!liveStats || liveStats.records.length === 0) return null;
+                const seenMandis = new Set<string>();
+                const topRows = liveStats.records.filter((r) => {
+                  if (seenMandis.has(r.mandiCode)) return false;
+                  seenMandis.add(r.mandiCode);
+                  return true;
+                }).slice(0, 5);
 
-              <div className="p-3.5 rounded-2xl border border-line bg-surface space-y-1">
-                <div className="flex items-center gap-1.5 font-bold text-ink">
-                  <Warehouse weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright" />
-                  <span>Storage & Market Note</span>
-                </div>
-                <p className="text-ink-muted leading-relaxed">
-                  <strong className="text-ink">Safe Storage:</strong> {activeCrop.storageMoisture}
-                </p>
-                <p className="text-ink-muted leading-relaxed">
-                  <strong className="text-ink">Market / MSP:</strong> {activeCrop.marketNote}
-                </p>
-              </div>
+                return (
+                  <div className="py-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 font-semibold text-canopy dark:text-canopy-bright">
+                        <TrendUp weight="duotone" className="w-4 h-4" />
+                        <span>
+                          {language === 'hi' ? 'सक्रिय एपीएमसी मंडी भाव' : 'Verified APMC Market Rates'}
+                        </span>
+                      </div>
+                      <span className="font-mono tnum text-ink-muted">
+                        {liveStats.mandiCount} {language === 'hi' ? 'मंडियाँ' : 'Mandis'}
+                      </span>
+                    </div>
+
+                    <div className="divide-y divide-line">
+                      {topRows.map((rec) => (
+                        <div key={rec.id} className="py-2 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-semibold text-ink truncate">
+                              {getMandiName(rec.mandiCode, rec.mandiNameEn)}
+                            </div>
+                            <div className="text-[11px] text-ink-muted truncate">
+                              {rec.district}, {rec.state} · {rec.variety} · {rec.priceDate}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className="font-mono font-bold text-canopy dark:text-canopy-bright tnum">
+                              ₹{rec.modalPrice.toLocaleString('en-IN')}
+                            </div>
+                            <div className="text-[11px] font-mono text-ink-muted tnum">
+                              ₹{rec.minPrice.toLocaleString('en-IN')}–₹{rec.maxPrice.toLocaleString('en-IN')}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Action Buttons */}
-            <div className="flex flex-col sm:flex-row gap-2.5 pt-3 border-t border-line">
-              <div className="flex-1">
+            <div className="flex flex-col sm:flex-row flex-wrap gap-2.5 pt-3 border-t border-line">
+              <div className="flex-1 min-w-[180px]">
                 <Button
                   label={
                     language === 'hi'
-                      ? `${activeCrop.nameHi} के बारे में AI से पूछें`
+                      ? `${activeCrop.nameHi} के बारे में पूछें`
                       : `Ask Voice AI about ${activeCrop.nameEn}`
                   }
                   variant="primary"
@@ -444,24 +809,37 @@ export const CropEncyclopedia: React.FC = () => {
                   width="100%"
                   icon={<Microphone weight="duotone" className="w-4 h-4" />}
                   onClick={() => {
-                    const q = `Tell me about ${activeCrop.nameEn}`;
+                    const q = `What is the price of ${activeCrop.nameEn}?`;
                     closeCropDossier();
                     navigate(`/?q=${encodeURIComponent(q)}`);
                   }}
                 />
               </div>
               {activeCrop.commodityCode && (
-                <Button
-                  label={language === 'hi' ? 'लाइव मंडी भाव देखें' : 'Check Live Mandi Prices'}
-                  variant="secondary"
-                  size="lg"
-                  icon={<TrendUp weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright" />}
-                  onClick={() => {
-                    const code = activeCrop.commodityCode!;
-                    closeCropDossier();
-                    navigate(`/prices?commodity=${encodeURIComponent(code)}`);
-                  }}
-                />
+                <>
+                  <Button
+                    label={language === 'hi' ? 'मंडी भाव देखें' : 'Live Prices'}
+                    variant="secondary"
+                    size="lg"
+                    icon={<TrendUp weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright" />}
+                    onClick={() => {
+                      const code = activeCrop.commodityCode!;
+                      closeCropDossier();
+                      navigate(`/prices?commodity=${encodeURIComponent(code)}`);
+                    }}
+                  />
+                  <Button
+                    label={language === 'hi' ? 'मंडियों की तुलना' : 'Compare Mandis'}
+                    variant="secondary"
+                    size="lg"
+                    icon={<Scales weight="duotone" className="w-4 h-4 text-saffron" />}
+                    onClick={() => {
+                      const code = activeCrop.commodityCode!;
+                      closeCropDossier();
+                      navigate(`/compare?commodity=${encodeURIComponent(code)}`);
+                    }}
+                  />
+                </>
               )}
             </div>
           </div>

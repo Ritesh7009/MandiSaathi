@@ -16,6 +16,35 @@ const installListeners: Array<(canInstall: boolean) => void> = [];
 
 export function registerServiceWorker() {
   if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+    if (import.meta.env.DEV) {
+      const wasControlled = Boolean(navigator.serviceWorker.controller);
+      const cleanupTasks: Promise<unknown>[] = [
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((registrations) => Promise.all(registrations.map((reg) => reg.unregister())))
+          .catch(() => {}),
+      ];
+      if ('caches' in window) {
+        cleanupTasks.push(
+          caches
+            .keys()
+            .then((names) => Promise.all(names.map((name) => caches.delete(name))))
+            .catch(() => {})
+        );
+      }
+      Promise.all(cleanupTasks).finally(() => {
+        try {
+          if (wasControlled && !sessionStorage.getItem('mandisaathi_sw_purged_v5')) {
+            sessionStorage.setItem('mandisaathi_sw_purged_v5', '1');
+            window.location.reload();
+          }
+        } catch {
+          // Ignore storage restrictions in sandboxed iframes
+        }
+      });
+      return;
+    }
+
     window.addEventListener('load', () => {
       navigator.serviceWorker
         .register('/sw.js')

@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Card } from '@astryxdesign/core/Card';
 import { ClickableCard } from '@astryxdesign/core/ClickableCard';
-import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Divider } from '@astryxdesign/core/Divider';
@@ -10,6 +9,7 @@ import { useToast } from '@astryxdesign/core/Toast';
 import { useLanguage } from '../context/LanguageContext';
 import { useNetwork } from '../context/NetworkContext';
 import { getCachedPrices, clearOfflineCache } from '../services/offlineStorage';
+import { useWebCmdPage } from '../services/webcmdBridge';
 import { GovernmentSchemes } from './GovernmentSchemes';
 import { ComplaintRegistration } from './ComplaintRegistration';
 import { Settings } from './Settings';
@@ -77,7 +77,7 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
   const copy = useMemo(() => {
     if (language === 'hi') {
       return {
-        eyebrow: '06 · किसान सेवा केंद्र एवं निदान',
+        eyebrow: 'किसान सेवा केंद्र एवं निदान',
         hubBadge: 'किसान सेवा निर्देशिका',
         hubSubtitle: 'सरकारी कल्याणकारी योजनाएं, मंडी समस्या रिकॉर्ड, भाषा सुगमता एवं ऑफ़लाइन डेटा प्रबंधन',
         farmerServicesHeading: 'प्रमुख किसान सेवाएं',
@@ -94,20 +94,20 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
         offlineClearedMsg: 'स्थानीय ऑफ़लाइन कैशे सफलतापूर्वक साफ़ हो गया।',
         offlineNote:
           'मंडी साथी बिना इंटरनेट वाले ग्रामीण क्षेत्रों में भी आपके फ़ोन में सहेजे गए मंडी भाव दिखाने के लिए IndexedDB (mandisaathi_offline_db) का उपयोग करता है।',
-        aboutVoiceTitle: 'ज्ञानि एआई (Gnani Prisma STT + Timbre TTS)',
+        aboutVoiceTitle: 'बहुभाषी वॉइस पाइपलाइन (10 भाषाएं)',
         aboutVoiceDesc:
-          '10 भारतीय भाषाओं में सीधे आवाज़ द्वारा मंडी भाव पूछताछ और ऑडियो उत्तर।',
+          '10 भारतीय भाषाओं में सीधे आवाज़ द्वारा मंडी भाव पूछताछ, कृषि सलाह और ऑडियो उत्तर।',
         aboutDataTitle: 'डेटा सत्यता व पारदर्शिता',
         aboutDataDesc:
-          'प्रत्येक भाव रिकॉर्ड एगमार्कनेट (LIVE_INGESTED) या आधारभूत संदर्भ (SEEDED_BASELINE) के रूप में स्पष्ट टैग के साथ प्रदर्शित किया जाता है। कोई भी नकली दर नहीं बनाई जाती।',
+          'प्रत्येक भाव रिकॉर्ड एगमार्कनेट (OFFICIAL_INGESTION) या आधारभूत संदर्भ (SEEDED_BASELINE) के रूप में स्पष्ट टैग के साथ प्रदर्शित किया जाता है।',
         aboutSecurityTitle: 'सुरक्षा व गोपनीयता मानक',
         aboutSecurityDesc:
-          'PostgreSQL 16 (Flyway V1-V7), SHA-256 हैश्ड शिकायत ट्रैकिंग टोकन (X-Tracking-Token) और प्रॉक्सी-सत्यापित दर सीमा सुरक्षा।',
+          'एगमार्कनेट APMC कैटलॉग, SHA-256 हैश्ड शिकायत ट्रैकिंग टोकन (X-Tracking-Token), और प्रॉक्सी-सत्यापित दर सीमा सुरक्षा।',
       };
     }
     if (language === 'pa') {
       return {
-        eyebrow: '06 · ਕਿਸਾਨ ਸੇਵਾ ਡਾਇਰੈਕਟਰੀ',
+        eyebrow: 'ਕਿਸਾਨ ਸੇਵਾ ਡਾਇਰੈਕਟਰੀ',
         hubBadge: 'ਕਿਸਾਨ ਸੇਵਾ ਡਾਇਰੈਕਟਰੀ',
         hubSubtitle: 'ਸਰਕਾਰੀ ਭਲਾਈ ਸਕੀਮਾਂ, ਮੰਡੀ ਸਮੱਸਿਆ ਰਿਕਾਰਡ, ਭਾਸ਼ਾ ਸੁਗਮਤਾ ਅਤੇ ਆਫ਼ਲਾਈਨ ਡੇਟਾ ਪ੍ਰਬੰਧਨ',
         farmerServicesHeading: 'ਮੁੱਖ ਕਿਸਾਨ ਸੇਵਾਵਾਂ',
@@ -124,23 +124,23 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
         offlineClearedMsg: 'ਲੋਕਲ ਆਫ਼ਲਾਈਨ ਕੈਸ਼ ਸਫਲਤਾਪੂਰਵਕ ਸਾਫ਼ ਹੋ ਗਿਆ।',
         offlineNote:
           'ਮੰਡੀ ਸਾਥੀ ਘੱਟ ਨੈੱਟਵਰਕ ਵਾਲੇ ਪੇਂਡੂ ਖੇਤਰਾਂ ਵਿੱਚ ਵੀ ਪਹਿਲਾਂ ਸੰਭਾਲੇ ਮੰਡੀ ਭਾਅ ਦਿਖਾਉਣ ਲਈ IndexedDB (mandisaathi_offline_db) ਦੀ ਵਰਤੋਂ ਕਰਦਾ ਹੈ।',
-        aboutVoiceTitle: 'ਗਿਆਨੀ ਏਆਈ (Gnani Prisma STT + Timbre TTS)',
+        aboutVoiceTitle: 'ਬਹੁ-ਭਾਸ਼ਾਈ ਵਾਇਸ ਪਾਈਪਲਾਈਨ (10 ਭਾਸ਼ਾਵਾਂ)',
         aboutVoiceDesc:
-          '10 ਭਾਰਤੀ ਭਾਸ਼ਾਵਾਂ ਵਿੱਚ ਬੋਲ ਕੇ ਮੰਡੀ ਭਾਅ ਪੁੱਛਗਿੱਛ ਅਤੇ ਆਡੀਓ ਜਵਾਬ।',
+          '10 ਭਾਰਤੀ ਭਾਸ਼ਾਵਾਂ ਵਿੱਚ ਬੋਲ ਕੇ ਮੰਡੀ ਭਾਅ ਪੁੱਛਗਿੱਛ, ਖੇਤੀ ਸਲਾਹ ਅਤੇ ਆਡੀਓ ਜਵਾਬ।',
         aboutDataTitle: 'ਡੇਟਾ ਸਚਾਈ ਅਤੇ ਪਾਰਦਰਸ਼ਤਾ',
         aboutDataDesc:
-          'ਹਰ ਭਾਅ ਰਿਕਾਰਡ LIVE_INGESTED (Agmarknet) ਜਾਂ SEEDED_BASELINE ਵਜੋਂ ਸਪਸ਼ਟ ਟੈਗ ਕੀਤਾ ਜਾਂਦਾ ਹੈ। ਕੋਈ ਵੀ ਨਕਲੀ ਰੇਟ ਨਹੀਂ ਬਣਾਇਆ ਜਾਂਦਾ।',
+          'ਹਰ ਭਾਅ ਰਿਕਾਰਡ OFFICIAL_INGESTION (Agmarknet) ਜਾਂ SEEDED_BASELINE ਵਜੋਂ ਸਪਸ਼ਟ ਟੈਗ ਕੀਤਾ ਜਾਂਦਾ ਹੈ।',
         aboutSecurityTitle: 'ਸੁਰੱਖਿਆ ਅਤੇ ਗੋਪਨੀਯਤਾ ਮਾਪਦੰਡ',
         aboutSecurityDesc:
-          'PostgreSQL 16 (Flyway V1-V7), SHA-256 ਹੈਸ਼ਡ ਸ਼ਿਕਾਇਤ ਟਰੈਕਿੰਗ ਟੋਕਨ (X-Tracking-Token) ਅਤੇ ਪ੍ਰੌਕਸੀ-ਪ੍ਰਮਾਣਿਤ ਦਰ ਸੀਮਾ।',
+          'Agmarknet APMC ਕੈਟਾਲਾਗ, SHA-256 ਹੈਸ਼ਡ ਸ਼ਿਕਾਇਤ ਟਰੈਕਿੰਗ ਟੋਕਨ (X-Tracking-Token) ਅਤੇ ਪ੍ਰੌਕਸੀ-ਪ੍ਰਮਾਣਿਤ ਦਰ ਸੀਮਾ।',
       };
     }
     return {
-      eyebrow: '06 · SERVICE DIRECTORY & DIAGNOSTICS',
+      eyebrow: 'Service Directory & Offline Tools',
       hubBadge: 'Farmer Utility Hub',
       hubSubtitle: 'Welfare subsidies, grievance ledger, dialect & theme accessibility, and offline storage',
       farmerServicesHeading: 'Farmer Services',
-      systemSectionHeading: 'System & Diagnostics',
+      systemSectionHeading: 'System & Storage',
       backToMore: 'Back to More Services',
       offlineStatsTitle: 'Local IndexedDB Cache Inspector',
       offlineRecordsLabel: 'Cached Mandi Rate Records',
@@ -153,15 +153,15 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
       offlineClearedMsg: 'Local IndexedDB cache cleared successfully.',
       offlineNote:
         'MandiSaathi stores recently fetched mandi auction rates locally in IndexedDB (mandisaathi_offline_db) so core price charts remain readable during field connectivity drops.',
-      aboutVoiceTitle: 'Gnani AI Voice Pipeline (Prisma STT + Timbre TTS)',
+      aboutVoiceTitle: 'Multilingual Voice Pipeline (10 Languages)',
       aboutVoiceDesc:
-        'Multilingual speech-to-text recognition and natural regional voice synthesis across 10 recognized Indian languages.',
+        'Speech recognition and natural regional voice playback across 10 recognized Indian agricultural languages.',
       aboutDataTitle: 'Data Provenance Integrity',
       aboutDataDesc:
-        'Every displayed rate preserves strict provenance metadata (LIVE_INGESTED vs SEEDED_BASELINE) and matches identical normalized variety and auction dates before comparisons.',
-      aboutSecurityTitle: 'Production Security Architecture',
+        'Every displayed rate preserves strict provenance metadata (Official Agmarknet vs Verified Baseline) and matches identical normalized variety and auction dates before comparisons.',
+      aboutSecurityTitle: 'Privacy & Production Security',
       aboutSecurityDesc:
-        'PostgreSQL 16 schema managed by Flyway (V1 to V7), SHA-256 X-Tracking-Token grievance lookups, and trusted-proxy rate limiting.',
+        'SHA-256 hashed grievance tracking tokens (X-Tracking-Token), strict phone masking, and proxy-aware API rate limiting.',
     };
   }, [language]);
 
@@ -230,18 +230,73 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
     },
   ];
 
+  const isSubPageHandled = activeTab === 'schemes' || activeTab === 'complaints' || activeTab === 'settings';
+
+  useWebCmdPage({
+    scope: isSubPageHandled ? 'global' : 'page',
+    page: activeTab ? `more-${activeTab}` : 'more',
+    path: activeTab ? `/more?tab=${activeTab}` : '/more',
+    title: activeTab ? `More · ${activeTab}` : 'Farmer Utility Hub',
+    state: {
+      activeTab: activeTab || 'directory',
+      cachedCount,
+      isOnline,
+    },
+    selectors: {
+      backButton: '[data-testid="more-back-button"]',
+      schemesCard: '[data-testid="more-card-schemes"]',
+      complaintsCard: '[data-testid="more-card-complaints"]',
+      settingsCard: '[data-testid="more-card-settings"]',
+      offlineCard: '[data-testid="more-card-offline"]',
+      aboutCard: '[data-testid="more-card-about"]',
+    },
+    tools: [
+      {
+        name: 'open_service_tab',
+        description: 'Open a utility section inside More (schemes, complaints, settings, offline, about, or null for hub).',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            tab: { type: 'string', enum: ['schemes', 'complaints', 'settings', 'offline', 'about', 'hub'] },
+          },
+          required: ['tab'],
+        },
+        execute: ({ tab }) => {
+          const next = tab === 'hub' ? null : (tab as MoreTab);
+          setTab(next);
+          return { activeTab: next || 'directory' };
+        },
+      },
+      ...(activeTab === 'offline'
+        ? [
+            {
+              name: 'clear_offline_storage',
+              description: 'Clear IndexedDB offline cached mandi prices.',
+              inputSchema: { type: 'object' as const, properties: {} },
+              execute: async () => {
+                await handleClearCache();
+                return { cleared: true };
+              },
+            },
+          ]
+        : []),
+    ],
+  });
+
   return (
     <div className="space-y-6 pb-8">
       <TransitionPanel activeKey={activeTab || 'directory'}>
         {activeTab ? (
           <div className="space-y-5">
-            <Button
-              label={copy.backToMore}
-              variant="secondary"
-              size="md"
-              icon={<ArrowLeft weight="bold" className="w-4 h-4" />}
-              onClick={() => setTab(null)}
-            />
+            <div data-testid="more-back-button">
+              <Button
+                label={copy.backToMore}
+                variant="secondary"
+                size="md"
+                icon={<ArrowLeft weight="bold" className="w-4 h-4" />}
+                onClick={() => setTab(null)}
+              />
+            </div>
 
             {activeTab === 'schemes' && <GovernmentSchemes />}
             {activeTab === 'complaints' && <ComplaintRegistration />}
@@ -249,19 +304,15 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
 
             {activeTab === 'offline' && (
               <div className="space-y-6">
-                <Card padding={6} className="bg-surface">
-                  <div className="space-y-2.5">
-                    <Badge
-                      variant="info"
-                      icon={<Database weight="duotone" className="w-3.5 h-3.5" />}
-                      label={t('moreOfflineBadge')}
-                    />
-                    <h1 className="font-display font-semibold text-2xl text-ink tracking-tight">
-                      {t('moreOfflineTitle')}
-                    </h1>
-                    <p className="text-sm text-ink-muted leading-relaxed">{copy.offlineNote}</p>
-                  </div>
-                </Card>
+                <section className="space-y-1.5">
+                  <p className="text-xs font-semibold text-canopy dark:text-canopy-bright">
+                    {t('moreOfflineBadge')}
+                  </p>
+                  <h1 className="font-display font-semibold text-2xl text-ink tracking-tight">
+                    {t('moreOfflineTitle')}
+                  </h1>
+                  <p className="text-sm text-ink-muted leading-relaxed max-w-2xl">{copy.offlineNote}</p>
+                </section>
 
                 <Card padding={6} className="bg-surface">
                   <div className="space-y-5">
@@ -271,7 +322,7 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-y border-line py-4">
                       <div className="space-y-1">
-                        <span className="text-[11px] font-mono uppercase tracking-wider text-ink-muted block">
+                        <span className="text-xs font-medium text-ink-muted block">
                           {copy.offlineRecordsLabel}
                         </span>
                         <span className="font-mono tnum text-2xl font-semibold text-ink">
@@ -280,20 +331,21 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
                       </div>
 
                       <div className="space-y-1">
-                        <span className="text-[11px] font-mono uppercase tracking-wider text-ink-muted block">
+                        <span className="text-xs font-medium text-ink-muted block">
                           {copy.offlineStatusLabel}
                         </span>
-                        <Badge
-                          variant={isOnline ? 'success' : 'warning'}
-                          icon={
-                            isOnline ? (
-                              <WifiHigh weight="bold" className="w-3.5 h-3.5" />
-                            ) : (
-                              <WifiSlash weight="bold" className="w-3.5 h-3.5" />
-                            )
-                          }
-                          label={isOnline ? t('connected') : t('offline')}
-                        />
+                        <span
+                          className={`inline-flex items-center gap-1.5 text-sm font-semibold ${
+                            isOnline ? 'text-canopy dark:text-canopy-bright' : 'text-saffron-text'
+                          }`}
+                        >
+                          {isOnline ? (
+                            <WifiHigh weight="bold" className="w-4 h-4" />
+                          ) : (
+                            <WifiSlash weight="bold" className="w-4 h-4" />
+                          )}
+                          <span>{isOnline ? t('connected') : t('offline')}</span>
+                        </span>
                       </div>
 
                       <div className="space-y-1">
@@ -313,7 +365,7 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-end">
+                    <div className="flex items-center justify-end" data-testid="more-offline-clear">
                       <Button
                         label={copy.offlineClearBtn}
                         variant="destructive"
@@ -330,19 +382,15 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
 
             {activeTab === 'about' && (
               <div className="space-y-6">
-                <Card padding={6} className="bg-surface">
-                  <div className="space-y-2.5">
-                    <Badge
-                      variant="success"
-                      icon={<ShieldCheck weight="duotone" className="w-3.5 h-3.5" />}
-                      label={t('moreAboutBadge')}
-                    />
-                    <h1 className="font-display font-semibold text-2xl text-ink tracking-tight">
-                      {t('moreAboutTitle')}
-                    </h1>
-                    <p className="text-sm text-ink-muted leading-relaxed">{t('moreAboutSubtitle')}</p>
-                  </div>
-                </Card>
+                <section className="space-y-1.5">
+                  <p className="text-xs font-semibold text-canopy dark:text-canopy-bright">
+                    {t('moreAboutBadge')}
+                  </p>
+                  <h1 className="font-display font-semibold text-2xl text-ink tracking-tight">
+                    {t('moreAboutTitle')}
+                  </h1>
+                  <p className="text-sm text-ink-muted leading-relaxed max-w-2xl">{t('moreAboutSubtitle')}</p>
+                </section>
 
                 <GsapStaggerGrid depKey="about" className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <Card padding={5} className="gs-stagger-item bg-surface">
@@ -387,26 +435,17 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
         ) : (
           <div className="space-y-6">
             {/* Editorial Hub Masthead */}
-            <Card padding={6} className="bg-surface">
-              <div className="space-y-2.5">
-                <div className="flex items-center flex-wrap gap-2">
-                  <Badge
-                    variant="success"
-                    icon={<ShieldCheck weight="duotone" className="w-3.5 h-3.5" />}
-                    label={copy.hubBadge}
-                  />
-                  <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-muted">
-                    {copy.eyebrow}
-                  </span>
-                </div>
-                <h1 className="font-display font-semibold text-2xl sm:text-3xl text-ink tracking-tight">
-                  {t('navMore')}
-                </h1>
-                <p className="text-sm text-ink-muted max-w-2xl leading-relaxed">
-                  {copy.hubSubtitle}
-                </p>
-              </div>
-            </Card>
+            <section className="space-y-1.5">
+              <p className="text-xs font-semibold text-canopy dark:text-canopy-bright">
+                {copy.hubBadge} · {copy.eyebrow}
+              </p>
+              <h1 className="font-display font-semibold text-2xl sm:text-3xl text-ink tracking-tight">
+                {t('navMore')}
+              </h1>
+              <p className="text-sm text-ink-muted max-w-2xl leading-relaxed">
+                {copy.hubSubtitle}
+              </p>
+            </section>
 
             {/* Primary Farmer Services */}
             <section className="space-y-3">
@@ -418,6 +457,7 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
                   return (
                     <ClickableCard
                       key={sec.id}
+                      data-testid={`more-card-${sec.id}`}
                       label={`${sec.title}: ${sec.subtitle}`}
                       padding={5}
                       onClick={() => setTab(sec.id)}
@@ -425,16 +465,13 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
                     >
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex items-start gap-3.5 min-w-0">
-                          <div className="w-11 h-11 rounded-xl bg-canopy-soft border border-canopy/20 flex items-center justify-center shrink-0 text-canopy dark:text-canopy-bright">
+                          <div className="w-11 h-11 rounded-xl bg-canopy-soft flex items-center justify-center shrink-0 text-canopy dark:text-canopy-bright">
                             <Icon weight="duotone" className="w-5 h-5" />
                           </div>
-                          <div className="space-y-1 min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-display font-semibold text-sm sm:text-base text-ink">
-                                {sec.title}
-                              </span>
-                              <Badge label={sec.badge} variant="neutral" />
-                            </div>
+                          <div className="space-y-0.5 min-w-0">
+                            <span className="font-display font-semibold text-sm sm:text-base text-ink block">
+                              {sec.title}
+                            </span>
                             <p className="text-xs text-ink-muted leading-relaxed">{sec.subtitle}</p>
                           </div>
                         </div>
@@ -456,6 +493,7 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
                   return (
                     <ClickableCard
                       key={sec.id}
+                      data-testid={`more-card-${sec.id}`}
                       label={`${sec.title}: ${sec.subtitle}`}
                       padding={5}
                       onClick={() => setTab(sec.id)}
@@ -463,16 +501,13 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
                     >
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex items-start gap-3.5 min-w-0">
-                          <div className="w-11 h-11 rounded-xl bg-surface-subtle border border-line flex items-center justify-center shrink-0 text-ink-muted">
+                          <div className="w-11 h-11 rounded-xl bg-surface-subtle flex items-center justify-center shrink-0 text-ink-muted">
                             <Icon weight="duotone" className="w-5 h-5" />
                           </div>
-                          <div className="space-y-1 min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-display font-semibold text-sm sm:text-base text-ink">
-                                {sec.title}
-                              </span>
-                              <Badge label={sec.badge} variant="neutral" />
-                            </div>
+                          <div className="space-y-0.5 min-w-0">
+                            <span className="font-display font-semibold text-sm sm:text-base text-ink block">
+                              {sec.title}
+                            </span>
                             <p className="text-xs text-ink-muted leading-relaxed">{sec.subtitle}</p>
                           </div>
                         </div>

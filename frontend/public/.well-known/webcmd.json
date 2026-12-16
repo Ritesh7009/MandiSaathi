@@ -1,0 +1,156 @@
+{
+  "schemaVersion": "1.0",
+  "name": "MandiSaathi",
+  "description": "Multilingual Indian Agricultural Market Intelligence, APMC Price Discovery, Inter-Mandi Arbitrage, Crop Agronomy, and Welfare Schemes Platform.",
+  "protocol": "webcmd",
+  "runtimeBridge": "window.__WEBCMD__",
+  "webmcpSupport": true,
+  "entryPoints": {
+    "llmsTxt": "/llms.txt",
+    "sitemapMarkdown": "/sitemap.md",
+    "sitemapXml": "/sitemap.xml",
+    "webmcpManifest": "/.well-known/webmcp.json"
+  },
+  "globalControls": {
+    "navigation": {
+      "home": "[data-testid='nav-home']",
+      "prices": "[data-testid='nav-prices']",
+      "compare": "[data-testid='nav-compare']",
+      "crops": "[data-testid='nav-crops']",
+      "more": "[data-testid='nav-more']"
+    },
+    "commandPalette": "[data-testid='open-command-palette']",
+    "languageMenu": "[data-testid='language-menu-trigger']",
+    "themeToggle": "[data-testid='toggle-theme']",
+    "fontSizeToggle": "[data-testid='toggle-font-size']"
+  },
+  "pages": [
+    {
+      "id": "home",
+      "path": "/",
+      "aliases": ["/assistant", "/voice"],
+      "title": "Voice Studio & Market Pulse",
+      "queryParams": ["q", "state", "mandiSearch"],
+      "selectors": {
+        "queryForm": "[data-testid='home-query-form']",
+        "queryInput": "[data-testid='home-query-input']",
+        "querySubmit": "[data-testid='home-query-submit']",
+        "micButton": "[data-testid='home-mic-button']",
+        "mandiSearch": "[data-testid='home-mandi-search']",
+        "toggleAllMandis": "[data-testid='home-mandi-toggle-all']"
+      },
+      "tools": ["ask_mandisaathi_query", "filter_monitored_mandis", "inspect_mandi_rates"]
+    },
+    {
+      "id": "prices",
+      "path": "/prices",
+      "title": "APMC Price Intelligence",
+      "queryParams": ["commodity", "mandi", "state", "district", "variety", "provenance", "search", "page"],
+      "selectors": {
+        "searchInput": "[data-testid='prices-search-input']",
+        "commoditySelect": "[data-testid='prices-commodity-select']",
+        "stateSelect": "[data-testid='prices-state-select']",
+        "districtSelect": "[data-testid='prices-district-select']",
+        "mandiSelect": "[data-testid='prices-mandi-select']",
+        "varietySelect": "[data-testid='prices-variety-select']",
+        "resetButton": "[data-testid='prices-reset-button']",
+        "syncButton": "[data-testid='prices-sync-button']",
+        "table": "[data-testid='prices-table']"
+      },
+      "tools": ["filter_apmc_prices", "reset_price_filters", "sync_agmarknet_prices", "get_visible_prices"]
+    },
+    {
+      "id": "compare",
+      "path": "/compare",
+      "title": "Mandi Comparison & Parity Solver",
+      "queryParams": ["commodity", "mandis", "variety", "freight"],
+      "selectors": {
+        "commoditySelect": "[data-testid='compare-commodity-select']",
+        "varietySelect": "[data-testid='compare-variety-select']",
+        "mandiSearch": "[data-testid='compare-mandi-search']",
+        "activeOnlyToggle": "[data-testid='compare-active-only-toggle']",
+        "freightInput": "[data-testid='compare-freight-input']"
+      },
+      "tools": ["compare_mandi_prices", "set_transport_rate", "get_comparison_analytics"]
+    },
+    {
+      "id": "crops",
+      "path": "/crops",
+      "title": "All-India Crop Encyclopedia",
+      "queryParams": ["crop", "season", "category", "search"],
+      "selectors": {
+        "searchInput": "[data-testid='crops-search-input']",
+        "resetButton": "[data-testid='crops-reset-button']"
+      },
+      "tools": ["search_crops", "open_crop_dossier", "close_crop_dossier"]
+    },
+    {
+      "id": "schemes",
+      "path": "/schemes",
+      "aliases": ["/more?tab=schemes"],
+      "title": "Government Welfare Schemes",
+      "queryParams": ["category", "search"],
+      "selectors": {
+        "searchInput": "[data-testid='schemes-search-input']",
+        "resetButton": "[data-testid='schemes-reset-button']"
+      },
+      "tools": ["search_government_schemes", "list_visible_schemes"]
+    },
+    {
+      "id": "complaints",
+      "path": "/complaints",
+      "aliases": ["/more?tab=complaints"],
+      "title": "APMC Grievance & Complaint Desk",
+      "queryParams": ["ref"],
+      "selectors": {
+        "complaintForm": "[data-testid='complaint-form']",
+        "trackForm": "[data-testid='complaint-track-form']",
+        "trackRef": "[data-testid='complaint-track-ref']",
+        "trackToken": "[data-testid='complaint-track-token']",
+        "trackSubmit": "[data-testid='complaint-track-submit']"
+      },
+      "tools": ["prepare_mandi_complaint", "track_mandi_complaint"]
+    },
+    {
+      "id": "settings",
+      "path": "/settings",
+      "aliases": ["/more?tab=settings"],
+      "title": "Language, Contrast & Settings",
+      "queryParams": [],
+      "selectors": {
+        "languageSearch": "[data-testid='settings-language-search']",
+        "clearCache": "[data-testid='settings-clear-cache']"
+      },
+      "tools": ["change_display_language", "change_theme_mode", "change_font_scale", "clear_offline_storage"]
+    },
+    {
+      "id": "more",
+      "path": "/more",
+      "title": "Farmer Service Hub & Offline Diagnostics",
+      "queryParams": ["tab"],
+      "selectors": {
+        "backButton": "[data-testid='more-back-button']",
+        "schemesCard": "[data-testid='more-card-schemes']",
+        "complaintsCard": "[data-testid='more-card-complaints']",
+        "settingsCard": "[data-testid='more-card-settings']",
+        "offlineCard": "[data-testid='more-card-offline']",
+        "aboutCard": "[data-testid='more-card-about']"
+      },
+      "tools": ["open_service_tab", "clear_offline_storage"]
+    }
+  ],
+  "apiEndpoints": {
+    "health": { "method": "GET", "path": "/api/v1/health" },
+    "commodities": { "method": "GET", "path": "/api/v1/commodities" },
+    "mandis": { "method": "GET", "path": "/api/v1/mandis" },
+    "prices": { "method": "GET", "path": "/api/v1/prices" },
+    "varieties": { "method": "GET", "path": "/api/v1/prices/varieties" },
+    "compare": { "method": "POST", "path": "/api/v1/prices/compare" },
+    "sync": { "method": "POST", "path": "/api/v1/prices/sync" },
+    "syncStatus": { "method": "GET", "path": "/api/v1/prices/sync/status" },
+    "voiceQuery": { "method": "POST", "path": "/api/v1/voice/query" },
+    "schemes": { "method": "GET", "path": "/api/v1/schemes" },
+    "complaints": { "method": "POST", "path": "/api/v1/complaints" },
+    "trackComplaint": { "method": "GET", "path": "/api/v1/complaints/:referenceNumber" }
+  }
+}

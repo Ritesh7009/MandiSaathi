@@ -89,9 +89,13 @@ function getDb(): Promise<IDBDatabase> {
  */
 export async function savePriceRecords(records: PriceRecord[]): Promise<void> {
   if (!records || records.length === 0) return;
-  // Strict prevention of demo contamination: only cache verified official or historical records
+  // Cache verified official, historical, and baseline catalog records (never unverified/demo)
   const validRecords = records.filter(
-    (r) => r.verified && (r.provenanceType === 'OFFICIAL_INGESTION' || r.provenanceType === 'HISTORICAL_VERIFIED')
+    (r) =>
+      r.verified &&
+      (r.provenanceType === 'OFFICIAL_INGESTION' ||
+        r.provenanceType === 'HISTORICAL_VERIFIED' ||
+        r.provenanceType === 'SEEDED_BASELINE')
   );
   if (validRecords.length === 0) return;
 
@@ -147,7 +151,11 @@ export async function getCachedPrices(
         const allRecords = (priceReq.result || []) as CachedPriceRecord[];
         // Defense-in-depth: exclude unverified or demonstration records from offline cache reads
         let filtered = allRecords.filter(
-          (r) => r.verified && (r.provenanceType === 'OFFICIAL_INGESTION' || r.provenanceType === 'HISTORICAL_VERIFIED')
+          (r) =>
+            r.verified &&
+            (r.provenanceType === 'OFFICIAL_INGESTION' ||
+              r.provenanceType === 'HISTORICAL_VERIFIED' ||
+              r.provenanceType === 'SEEDED_BASELINE')
         );
         if (commodityCode) {
           filtered = filtered.filter((r) => r.commodityCode.toUpperCase() === commodityCode.toUpperCase());

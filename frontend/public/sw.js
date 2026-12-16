@@ -4,8 +4,8 @@
  * and passes non-GET voice / grievance requests directly to network.
  */
 
-const CACHE_NAME = 'mandisaathi-core-v2';
-const API_CACHE_NAME = 'mandisaathi-api-v2';
+const CACHE_NAME = 'mandisaathi-core-v5';
+const API_CACHE_NAME = 'mandisaathi-api-v5';
 
 const STATIC_PRECACHE = [
   '/',
@@ -54,6 +54,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Never intercept Vite dev server source files or module endpoints.
+  if (
+    url.origin === self.location.origin && (
+      url.pathname.startsWith('/src/') ||
+      url.pathname.startsWith('/@vite/') ||
+      url.pathname.startsWith('/@fs/') ||
+      url.pathname.startsWith('/node_modules/')
+    )
+  ) {
+    return;
+  }
+
   // Navigation requests: Network-first falling back to cached /index.html (SPA routing)
   if (request.mode === 'navigate') {
     event.respondWith(
@@ -80,12 +92,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static assets (Vite bundle chunks, fonts, images) - restricted to same-origin and approved font CDNs
+  // Immutable Vite production bundle chunks (/assets/*), icons, and approved font CDNs
   const isStaticAsset =
     (url.origin === self.location.origin && (
       url.pathname.startsWith('/assets/') ||
-      url.pathname.endsWith('.js') ||
-      url.pathname.endsWith('.css') ||
       url.pathname.endsWith('.svg') ||
       url.pathname.endsWith('.png') ||
       url.pathname.endsWith('.woff2')
@@ -97,7 +107,6 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       caches.match(request).then((cachedResponse) => {
         if (cachedResponse) {
-          // Stale-while-revalidate for local static assets
           fetch(request).then((networkResponse) => {
             if (networkResponse.ok) {
               caches.open(CACHE_NAME).then((cache) => cache.put(request, networkResponse));
