@@ -24,35 +24,8 @@ export const TextEffect: React.FC<{
   className?: string;
   as?: 'h1' | 'h2' | 'h3' | 'p';
 }> = ({ text, className = '', as = 'h1' }) => {
-  const reduce = useReducedMotion();
-  const words = text.split(' ');
   const Tag = as;
-
-  if (reduce) {
-    return <Tag className={className}>{text}</Tag>;
-  }
-
-  return (
-    <Tag className={className}>
-      {words.map((word, idx) => (
-        <React.Fragment key={`${idx}-${word}`}>
-          <motion.span
-            initial={{ opacity: 0, y: 10, filter: 'blur(5px)' }}
-            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-            transition={{
-              duration: 0.34,
-              delay: Math.min(idx * 0.032, 0.32),
-              ease: [0.22, 1, 0.36, 1],
-            }}
-            className="inline-block"
-          >
-            {word}
-          </motion.span>
-          {idx < words.length - 1 ? ' ' : ''}
-        </React.Fragment>
-      ))}
-    </Tag>
-  );
+  return <Tag className={className}>{text}</Tag>;
 };
 
 /**

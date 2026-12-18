@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { api, ApiClientError } from '../services/apiClient';
 import { convertTo16kHzWav } from '../utils/audioEncoder';
 import { ALL_RECOGNIZED_LANGUAGES, useLanguage } from '../context/LanguageContext';
+import { useNetwork } from '../context/NetworkContext';
 import { VoiceQueryResponse, RecentConversation } from '../types';
 
 export type AssistantState =
@@ -16,6 +17,7 @@ export type AssistantState =
 
 export function useVoiceAssistant() {
   const { language } = useLanguage();
+  const { isOnline } = useNetwork();
 
   const [state, setState] = useState<AssistantState>('idle');
   const [transcription, setTranscription] = useState<string>('');
@@ -25,21 +27,46 @@ export function useVoiceAssistant() {
   const [audioLevel, setAudioLevel] = useState<number>(0);
   const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
   const [micTestPassed, setMicTestPassed] = useState<boolean>(false);
+  const [micTestError, setMicTestError] = useState<string | null>(null);
   const [isRequestInFlight, setIsRequestInFlight] = useState<boolean>(false);
   const [lastAudioDuration, setLastAudioDuration] = useState<number | null>(null);
   const [lastAudioSize, setLastAudioSize] = useState<number | null>(null);
   const [clientRoundtripMs, setClientRoundtripMs] = useState<number | null>(null);
   const [recentQueries, setRecentQueries] = useState<RecentConversation[]>([]);
+  const [autoPlayAudio, setAutoPlayAudioState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('mandisaathi_auto_audio') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+
+  const autoPlayAudioRef = useRef<boolean>(autoPlayAudio);
+  useEffect(() => {
+    autoPlayAudioRef.current = autoPlayAudio;
+    try {
+      localStorage.setItem('mandisaathi_auto_audio', autoPlayAudio ? 'true' : 'false');
+    } catch {
+      // ignore storage errors
+    }
+  }, [autoPlayAudio]);
+
+  const toggleAutoPlayAudio = useCallback(() => {
+    setAutoPlayAudioState((prev) => !prev);
+  }, []);
 
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const recordingStartTimeRef = useRef<number>(0);
   const maxRecordingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const animFrameRef = useRef<number | null>(null);
   const audioElementRef = useRef<HTMLAudioElement | null>(null);
+  const activeAbortControllerRef = useRef<AbortController | null>(null);
+  const requestLockRef = useRef<boolean>(false);
 
   const bcp47Locale =
     ALL_RECOGNIZED_LANGUAGES.find((l) => l.code === language)?.bcp47 || 'hi-IN';
@@ -54,6 +81,31 @@ export function useVoiceAssistant() {
       // ignore storage errors
     }
   }, [response]);
+
+  const releaseMicrophoneResources = useCallback(() => {
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    if (maxRecordingTimeoutRef.current) {
+      clearTimeout(maxRecordingTimeoutRef.current);
+      maxRecordingTimeoutRef.current = null;
+    }
+    if (animFrameRef.current) {
+      cancelAnimationFrame(animFrameRef.current);
+      animFrameRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+    }
+    if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
+      audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
+    }
+    analyserRef.current = null;
+    setAudioLevel(0);
+  }, []);
 
   const saveConversation = useCallback((query: string, reply: string, lang: string) => {
     try {
@@ -99,7 +151,7 @@ export function useVoiceAssistant() {
         window.speechSynthesis.speak(utterance);
       }
     },
-    [bcp47Locale]
+    [bcp47Locale],
   );
 
   const playAudioResponse = useCallback(
@@ -124,7 +176,7 @@ export function useVoiceAssistant() {
         fallbackWebSpeech(res.responseText);
       }
     },
-    [stopAudioPlayback, fallbackWebSpeech]
+    [stopAudioPlayback, fallbackWebSpeech],
   );
 
   const toggleAudioPlayback = useCallback(() => {
@@ -146,26 +198,47 @@ export function useVoiceAssistant() {
     }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
       mediaRecorderRef.current.stop();
+    } else {
+      releaseMicrophoneResources();
     }
-  }, []);
+  }, [releaseMicrophoneResources]);
+
+  const cancelActiveRequest = useCallback(() => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+      mediaRecorderRef.current.onstop = null;
+      mediaRecorderRef.current.stop();
+    }
+    if (activeAbortControllerRef.current) {
+      activeAbortControllerRef.current.abort();
+      activeAbortControllerRef.current = null;
+    }
+    releaseMicrophoneResources();
+    stopAudioPlayback();
+    requestLockRef.current = false;
+    setIsRequestInFlight(false);
+    setState('idle');
+    setErrorMessage(null);
+  }, [releaseMicrophoneResources, stopAudioPlayback]);
 
   useEffect(() => {
     return () => {
-      stopAudioRecording();
-      stopAudioPlayback();
-      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-      if (audioContextRef.current) audioContextRef.current.close().catch(() => {});
+      cancelActiveRequest();
     };
-  }, [stopAudioRecording, stopAudioPlayback]);
+  }, [cancelActiveRequest]);
 
   const handleAudioProcessing = async (wavBlob: Blob) => {
+    if (requestLockRef.current) return;
+    requestLockRef.current = true;
     const uploadStart = Date.now();
     setIsRequestInFlight(true);
     setErrorMessage(null);
 
+    const controller = new AbortController();
+    activeAbortControllerRef.current = controller;
+
     try {
       setState('processing');
-      const result = await api.sendVoiceAudio(wavBlob, bcp47Locale);
+      const result = await api.sendVoiceAudio(wavBlob, bcp47Locale, controller.signal);
       setClientRoundtripMs(Date.now() - uploadStart);
 
       setTranscription(result.transcript || '');
@@ -179,23 +252,27 @@ export function useVoiceAssistant() {
 
       if (!result.transcript || result.transcript.trim() === '') {
         setState('error');
-        const emptyMsg =
+        setErrorMessage(
           language === 'hi'
-            ? 'कोई आवाज़ पहचानी नहीं जा सकी। कृपया माइक्रोफ़ोन के पास आकर दोबारा बोलें।'
+            ? 'कोई स्पष्ट आवाज़ पहचानी नहीं जा सकी। कृपया माइक्रोफ़ोन के पास आकर दोबारा बोलें या टेक्स्ट बॉक्स का उपयोग करें।'
             : language === 'pa'
-            ? 'ਕੋਈ ਆਵਾਜ਼ ਸਮਝ ਨਹੀਂ ਆਈ। ਕਿਰਪਾ ਕਰਕੇ ਦੁਬਾਰਾ ਬੋਲੋ।'
-            : 'No clear speech was detected. Please speak closer to the microphone and try again.';
-        setErrorMessage(emptyMsg);
+            ? 'ਕੋਈ ਸਾਫ਼ ਆਵਾਜ਼ ਸਮਝ ਨਹੀਂ ਆਈ। ਕਿਰਪਾ ਕਰਕੇ ਦੁਬਾਰਾ ਬੋਲੋ ਜਾਂ ਹੇਠਾਂ ਲਿਖ ਕੇ ਪੁੱਛੋ।'
+            : 'No clear speech was detected. Please speak closer to the microphone or use text input.',
+        );
         return;
       }
 
       setState('answered');
       saveConversation(result.transcript, result.responseText, result.detectedLanguage);
 
-      if (result.audioBase64) {
+      if (autoPlayAudioRef.current && result.audioBase64) {
         playAudioResponse(result);
       }
     } catch (err: unknown) {
+      if (err instanceof ApiClientError && err.message.includes('cancelled')) {
+        setState('idle');
+        return;
+      }
       setClientRoundtripMs(Date.now() - uploadStart);
       setState('error');
 
@@ -204,14 +281,17 @@ export function useVoiceAssistant() {
         if (err.voiceResponse) setResponse(err.voiceResponse);
 
         const s = err.status;
-        if (s === 401 || s === 403) {
-          setErrorMessage(`Gnani AI authentication failure (HTTP ${s}).`);
-        } else if (s === 402) {
-          setErrorMessage('Gnani AI account credits exhausted (HTTP 402).');
+        if (s === 503) {
+          setErrorMessage(
+            err.voiceResponse?.responseText ||
+              'Cloud speech recognition is currently unavailable. Please type your question in the text box below.',
+          );
+        } else if (s === 401 || s === 403) {
+          setErrorMessage(`Speech gateway authentication failure (HTTP ${s}). Use text input instead.`);
         } else if (s === 429) {
-          setErrorMessage('Voice rate limit reached (HTTP 429). Please retry shortly.');
+          setErrorMessage('Voice rate limit reached (HTTP 429). Please retry in a few seconds.');
         } else if (s === 504 || s === 0) {
-          setErrorMessage(`Voice request timed out (HTTP ${s}).`);
+          setErrorMessage(`Voice gateway unavailable or timed out (HTTP ${s}). You can still type your question below.`);
         } else {
           setErrorMessage(err.message || `Voice request failed (HTTP ${s}).`);
         }
@@ -219,11 +299,27 @@ export function useVoiceAssistant() {
         setErrorMessage(err instanceof Error ? err.message : 'Failed to process voice query.');
       }
     } finally {
+      activeAbortControllerRef.current = null;
+      requestLockRef.current = false;
       setIsRequestInFlight(false);
     }
   };
 
   const startAudioRecording = async () => {
+    if (requestLockRef.current || state === 'recording') return;
+
+    if (!isOnline) {
+      setState('error');
+      setErrorMessage(
+        language === 'hi'
+          ? 'वॉइस पहचान (STT) के लिए इंटरनेट आवश्यक है। ऑफ़लाइन होने पर आप नीचे टेक्स्ट में या सहेजे गए मंडी भाव देख सकते हैं।'
+          : language === 'pa'
+          ? 'ਆਵਾਜ਼ ਪਛਾਣ (STT) ਲਈ ਇੰਟਰਨੈੱਟ ਜ਼ਰੂਰੀ ਹੈ। ਆਫ਼ਲਾਈਨ ਹੋਣ ਤੇ ਤੁਸੀਂ ਸੁਰੱਖਿਅਤ ਕੀਤੇ ਮੰਡੀ ਭਾਅ ਵੇਖ ਸਕਦੇ ਹੋ।'
+          : 'Live cloud speech recognition requires an internet connection. Offline cached rates remain accessible on the Mandi Prices page.',
+      );
+      return;
+    }
+
     setErrorMessage(null);
     setTranscription('');
     setResponse(null);
@@ -236,6 +332,7 @@ export function useVoiceAssistant() {
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
       setState('recording');
       setRecordingSeconds(0);
       recordingStartTimeRef.current = Date.now();
@@ -279,19 +376,25 @@ export function useVoiceAssistant() {
         };
         updateLevel();
       } catch {
-        setAudioLevel(0.45);
+        setAudioLevel(0.35);
       }
 
-      let mimeType = 'audio/webm';
-      if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
-        mimeType = 'audio/webm;codecs=opus';
-      } else if (MediaRecorder.isTypeSupported('audio/mp4')) {
-        mimeType = 'audio/mp4';
-      } else if (MediaRecorder.isTypeSupported('audio/wav')) {
-        mimeType = 'audio/wav';
-      }
+      const candidateMimes = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+        'audio/ogg;codecs=opus',
+        'audio/wav',
+      ];
+      const supportedMime =
+        typeof MediaRecorder.isTypeSupported === 'function'
+          ? candidateMimes.find((m) => MediaRecorder.isTypeSupported(m))
+          : undefined;
 
-      const recorder = new MediaRecorder(stream, { mimeType });
+      const recorder = supportedMime
+        ? new MediaRecorder(stream, { mimeType: supportedMime })
+        : new MediaRecorder(stream);
+      const effectiveMime = recorder.mimeType || supportedMime || 'audio/webm';
       mediaRecorderRef.current = recorder;
       audioChunksRef.current = [];
 
@@ -302,16 +405,9 @@ export function useVoiceAssistant() {
       };
 
       recorder.onstop = async () => {
-        if (animFrameRef.current) {
-          cancelAnimationFrame(animFrameRef.current);
-          animFrameRef.current = null;
-        }
-        if (maxRecordingTimeoutRef.current) {
-          clearTimeout(maxRecordingTimeoutRef.current);
-          maxRecordingTimeoutRef.current = null;
-        }
-
         const durationMs = Date.now() - recordingStartTimeRef.current;
+        releaseMicrophoneResources();
+
         if (durationMs < 1000) {
           setState('error');
           setErrorMessage(
@@ -319,15 +415,14 @@ export function useVoiceAssistant() {
               ? 'ऑडियो 1 सेकंड से छोटा है। कृपया कम से कम 1 सेकंड बोलें।'
               : language === 'pa'
               ? 'ਆਡੀਓ 1 ਸਕਿੰਟ ਤੋਂ ਛੋਟੀ ਹੈ। ਕਿਰਪਾ ਕਰਕੇ ਘੱਟੋ-ਘੱਟ 1 ਸਕਿੰਟ ਬੋਲੋ।'
-              : 'Audio clip too short (under 1 second). Speak clearly for at least 1 second.'
+              : 'Audio clip too short (under 1 second). Speak clearly for at least 1 second.',
           );
-          stream.getTracks().forEach((track) => track.stop());
           return;
         }
 
         try {
           setState('transcribing');
-          const rawBlob = new Blob(audioChunksRef.current, { type: mimeType });
+          const rawBlob = new Blob(audioChunksRef.current, { type: effectiveMime });
           const processed = await convertTo16kHzWav(rawBlob);
           setLastAudioDuration(processed.durationSeconds);
           setLastAudioSize(processed.byteSize);
@@ -335,15 +430,14 @@ export function useVoiceAssistant() {
         } catch (convErr) {
           setState('error');
           setErrorMessage(
-            'Audio conversion failed: ' + (convErr instanceof Error ? convErr.message : String(convErr))
+            'Audio conversion failed: ' + (convErr instanceof Error ? convErr.message : String(convErr)),
           );
-        } finally {
-          stream.getTracks().forEach((track) => track.stop());
         }
       };
 
       recorder.start(250);
     } catch (err: unknown) {
+      releaseMicrophoneResources();
       const errorObj = err as { name?: string; message?: string };
       if (errorObj.name === 'NotAllowedError' || errorObj.name === 'PermissionDeniedError') {
         setState('permission_denied');
@@ -356,44 +450,68 @@ export function useVoiceAssistant() {
 
   const executeTextQuery = useCallback(
     async (queryText: string) => {
-      if (!queryText.trim()) return;
+      if (!queryText.trim() || requestLockRef.current) return;
+      requestLockRef.current = true;
       setErrorMessage(null);
       setTranscription(queryText);
       setState('processing');
       setIsRequestInFlight(true);
       stopAudioPlayback();
 
+      const controller = new AbortController();
+      activeAbortControllerRef.current = controller;
+
       const queryStart = Date.now();
       try {
-        const result = await api.sendVoiceQuery(queryText, language);
+        const result = await api.sendVoiceQuery(queryText, language, controller.signal);
         setClientRoundtripMs(Date.now() - queryStart);
         setTranscription(result.transcript || queryText);
         setResponse(result);
         setState('answered');
         saveConversation(result.transcript || queryText, result.responseText, result.detectedLanguage);
 
-        if (result.audioBase64) {
+        if (autoPlayAudioRef.current && result.audioBase64) {
           playAudioResponse(result);
         }
       } catch (err: unknown) {
+        if (err instanceof ApiClientError && err.message.includes('cancelled')) {
+          setState('idle');
+          return;
+        }
         setClientRoundtripMs(Date.now() - queryStart);
         setState('error');
         setErrorMessage(err instanceof Error ? err.message : 'Failed to process query.');
       } finally {
+        activeAbortControllerRef.current = null;
+        requestLockRef.current = false;
         setIsRequestInFlight(false);
       }
     },
-    [language, stopAudioPlayback, saveConversation, playAudioResponse]
+    [language, stopAudioPlayback, saveConversation, playAudioResponse],
   );
 
   const testMicrophone = async () => {
+    setMicTestError(null);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setState('permission_denied');
+      return;
+    }
+    let testStream: MediaStream | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      testStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const activeTracks = testStream.getAudioTracks();
+      if (activeTracks.length === 0) {
+        setMicTestError('No active audio input device detected.');
+        return;
+      }
       setMicTestPassed(true);
-      stream.getTracks().forEach((track) => track.stop());
       setTimeout(() => setMicTestPassed(false), 3000);
     } catch {
       setState('permission_denied');
+    } finally {
+      if (testStream) {
+        testStream.getTracks().forEach((track) => track.stop());
+      }
     }
   };
 
@@ -411,12 +529,16 @@ export function useVoiceAssistant() {
     state,
     setState,
     transcription,
+    setTranscription,
     response,
     errorMessage,
     isPlayingAudio,
+    autoPlayAudio,
+    toggleAutoPlayAudio,
     audioLevel,
     recordingSeconds,
     micTestPassed,
+    micTestError,
     isRequestInFlight,
     lastAudioDuration,
     lastAudioSize,
@@ -424,6 +546,7 @@ export function useVoiceAssistant() {
     recentQueries,
     startAudioRecording,
     stopAudioRecording,
+    cancelActiveRequest,
     executeTextQuery,
     playAudioResponse,
     toggleAudioPlayback,
@@ -432,4 +555,3 @@ export function useVoiceAssistant() {
     clearError,
   };
 }
-

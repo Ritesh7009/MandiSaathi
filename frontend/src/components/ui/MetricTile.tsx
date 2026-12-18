@@ -16,10 +16,6 @@ interface MetricTileProps {
   className?: string;
 }
 
-/**
- * Editorial Agrarian Metric Block.
- * Supports animated SlidingNumber when numericValue is supplied, with clean token contrast across light/dark modes.
- */
 export const MetricTile: React.FC<MetricTileProps> = ({
   label,
   value,
@@ -50,13 +46,13 @@ export const MetricTile: React.FC<MetricTileProps> = ({
   return (
     <div
       className={cn(
-        'rounded-2xl border p-4 sm:p-5 transition-colors duration-150 hover:border-line-strong shadow-subtle',
+        'rounded-xl border p-4 sm:p-5 transition-colors duration-150 hover:border-line-strong shadow-subtle',
         containerTheme,
         className
       )}
     >
-      <div className="flex items-center justify-between gap-2 mb-2">
-        <span className="text-xs font-semibold text-ink-muted truncate">
+      <div className="flex items-center justify-between gap-2 mb-1.5">
+        <span className="text-sm font-semibold text-ink-muted truncate">
           {label}
         </span>
         {icon && <div className="text-canopy dark:text-canopy-bright shrink-0">{icon}</div>}
@@ -68,10 +64,10 @@ export const MetricTile: React.FC<MetricTileProps> = ({
             value={numericValue}
             prefix={prefix}
             suffix={suffix}
-            className={`text-2xl sm:text-[26px] font-bold ${valueColor}`}
+            className={`text-2xl font-bold ${valueColor}`}
           />
         ) : (
-          <span className={`text-2xl sm:text-[26px] font-bold tracking-tight tnum font-mono ${valueColor}`}>
+          <span className={`text-2xl font-bold tracking-tight tnum font-mono ${valueColor}`}>
             {value}
           </span>
         )}
@@ -79,7 +75,7 @@ export const MetricTile: React.FC<MetricTileProps> = ({
       </div>
 
       {(badge || subtext) && (
-        <p className="mt-1.5 text-xs text-ink-muted leading-relaxed truncate">
+        <p className="mt-1.5 text-sm text-ink-muted leading-snug truncate">
           {badge && <span className="font-medium text-ink">{badge}</span>}
           {badge && subtext && <span className="mx-1.5 text-ink-subtle">·</span>}
           {subtext}

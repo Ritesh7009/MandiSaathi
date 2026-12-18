@@ -18,10 +18,19 @@ import { useLanguage } from '../context/LanguageContext';
 import { useNetwork } from '../context/NetworkContext';
 import { api } from '../services/apiClient';
 import { useWebCmdPage } from '../services/webcmdBridge';
+import {
+  formatFarmerRelativeDate,
+  formatPriceUnit,
+  isDateTodayIst,
+  formatIndianDateNumeric,
+  formatDateTimeIst,
+  formatArrivalQuantity,
+  localizeStateName,
+} from '../utils/format';
 import { savePriceRecords, getCachedPrices, saveCommodities, saveMandis } from '../services/offlineStorage';
 import { MetricTile } from '../components/ui/MetricTile';
 import { PriceSpreadBar } from '../components/ui/PriceSpreadBar';
-import { LoadingSpinner } from '../components/LoadingSpinner';
+import { ScrollableChipRow } from '../components/ui/ScrollableChipRow';
 import { ErrorMessage } from '../components/ErrorMessage';
 import { WatchlistBar } from '../components/ui/WatchlistBar';
 import { GsapStaggerGrid, MorphingActionButton } from '../components/ui/MotionPrimitives';
@@ -41,12 +50,12 @@ import {
   MagnifyingGlass,
   X,
 } from '@phosphor-icons/react';
-import { IngestionSummary, PriceRecord } from '../types';
+import { IngestionSummary, PriceRecord, Language } from '../types';
 
 type PriceTableRow = PriceRecord & Record<string, unknown>;
 
 export const renderProvenanceBadge = (provenanceType?: string, verified?: boolean, t?: (k: string) => string) => {
-  if (provenanceType === 'OFFICIAL_INGESTION' || (verified && provenanceType !== 'HISTORICAL_VERIFIED' && provenanceType !== 'DEMO_BENCHMARK' && provenanceType !== 'SEEDED_BASELINE')) {
+  if (provenanceType === 'OFFICIAL_INGESTION' || (verified && provenanceType !== 'HISTORICAL_VERIFIED' && provenanceType !== 'DEMO_REFERENCE')) {
     return (
       <span className="text-[11px] font-medium text-canopy dark:text-canopy-bright">
         {t ? t('provenanceOfficial') : 'Official Filing'}
@@ -56,13 +65,13 @@ export const renderProvenanceBadge = (provenanceType?: string, verified?: boolea
   if (provenanceType === 'HISTORICAL_VERIFIED') {
     return (
       <span className="text-[11px] font-medium text-ink-muted">
-        {t ? t('provenanceHistorical') : 'Historical Archive'}
+        {t ? t('provenanceHistorical') : 'Historical Verified'}
       </span>
     );
   }
   return (
-    <span className="text-[11px] font-medium text-saffron-text">
-      {t ? t('provenanceDemo') : 'Demo Reference'}
+    <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+      {t ? t('provenanceDemo') : 'Demo Reference (Not Official)'}
     </span>
   );
 };
@@ -119,6 +128,7 @@ export const PriceIntelligence: React.FC = () => {
   const [selectedMandi, setSelectedMandi] = useState<string>(() => searchParams.get('mandi') || '');
   const [selectedVariety, setSelectedVariety] = useState<string>(() => searchParams.get('variety') || '');
   const [selectedProvenanceType, setSelectedProvenanceType] = useState<string>(() => searchParams.get('provenance') || '');
+  const [includeDemo, setIncludeDemo] = useState<boolean>(() => searchParams.get('includeDemo') === 'true');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [syncJustSucceeded, setSyncJustSucceeded] = useState<boolean>(false);
@@ -194,6 +204,7 @@ export const PriceIntelligence: React.FC = () => {
     selectedMandi,
     selectedVariety,
     selectedProvenanceType,
+    includeDemo ? 'demo1' : 'demo0',
     debouncedSearch,
   ].join('|');
   const page = pageSelection.filters === filterKey ? pageSelection.page : 0;
@@ -212,6 +223,7 @@ export const PriceIntelligence: React.FC = () => {
         district: selectedDistrict || undefined,
         variety: selectedVariety || undefined,
         provenanceType: selectedProvenanceType || undefined,
+        includeDemo,
         search: debouncedSearch || undefined,
         page,
         size: pageSize,
@@ -304,6 +316,7 @@ export const PriceIntelligence: React.FC = () => {
     setSelectedMandi('');
     setSelectedVariety('');
     setSelectedProvenanceType('');
+    setIncludeDemo(false);
     setSearchQuery('');
     setPageSelection({ filters: '', page: 0 });
   };
@@ -350,6 +363,11 @@ export const PriceIntelligence: React.FC = () => {
 
   const summary = useMemo(() => {
     if (displayedRecords.length === 0) return null;
+    const distinctCommodities = new Set(displayedRecords.map((r) => r.commodityCode));
+    const distinctUnits = new Set(displayedRecords.map((r) => (r.unit || 'QUINTAL').toUpperCase()));
+    if (!selectedCommodity && (distinctCommodities.size > 1 || distinctUnits.size > 1)) {
+      return null;
+    }
     const modalPrices = displayedRecords.map((r) => r.modalPrice);
     const avgModal = Math.round(modalPrices.reduce((a, b) => a + b, 0) / modalPrices.length);
     const minOverall = Math.min(...displayedRecords.map((r) => r.minPrice));
@@ -358,8 +376,9 @@ export const PriceIntelligence: React.FC = () => {
     const totalArrivals = arrivalRows.length
       ? arrivalRows.reduce((sum, record) => sum + (record.arrivalQuantity ?? 0), 0)
       : undefined;
-    return { avgModal, minOverall, maxOverall, totalArrivals };
-  }, [displayedRecords]);
+    const unitCode = displayedRecords[0]?.unit || 'QUINTAL';
+    return { avgModal, minOverall, maxOverall, totalArrivals, unitCode };
+  }, [displayedRecords, selectedCommodity]);
 
   const handleRefreshPrices = async () => {
     if (!isOnline) return;
@@ -450,6 +469,7 @@ export const PriceIntelligence: React.FC = () => {
     if (selectedMandi) next.set('mandi', selectedMandi);
     if (selectedVariety) next.set('variety', selectedVariety);
     if (selectedProvenanceType) next.set('provenance', selectedProvenanceType);
+    if (includeDemo) next.set('includeDemo', 'true');
     if (debouncedSearch) next.set('search', debouncedSearch);
     if (page > 0) next.set('page', String(page));
     if (next.toString() !== searchParams.toString()) {
@@ -462,6 +482,7 @@ export const PriceIntelligence: React.FC = () => {
     selectedMandi,
     selectedVariety,
     selectedProvenanceType,
+    includeDemo,
     debouncedSearch,
     page,
     searchParams,
@@ -486,7 +507,6 @@ export const PriceIntelligence: React.FC = () => {
     },
     selectors: {
       searchInput: '[data-testid="prices-search-input"]',
-      commoditySelect: '[data-testid="prices-commodity-select"]',
       stateSelect: '[data-testid="prices-state-select"]',
       districtSelect: '[data-testid="prices-district-select"]',
       mandiSelect: '[data-testid="prices-mandi-select"]',
@@ -577,7 +597,7 @@ export const PriceIntelligence: React.FC = () => {
               {t('offlineBannerText')}{' '}
               {lastSyncedAt && (
                 <span className="font-mono font-semibold text-ink">
-                  ({t('lastSyncedLabel')}: {new Date(lastSyncedAt).toLocaleString()})
+                  ({t('lastSyncedLabel')}: {formatDateTimeIst(lastSyncedAt, language)})
                 </span>
               )}
             </>
@@ -626,14 +646,43 @@ export const PriceIntelligence: React.FC = () => {
               <Clock weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright shrink-0" />
             )}
             <span className="tnum">
-              {isUsingCache ? labels.verifiedBadge : t('marketDataDate')}
-              {reportingDate ? ` · ${reportingDate}` : ''}
+              {isUsingCache
+                ? `${labels.verifiedBadge}${reportingDate ? ` · ${formatFarmerRelativeDate(reportingDate, language)}` : ''}`
+                : reportingDate
+                ? isDateTodayIst(reportingDate)
+                  ? `${t('marketDataDate')} · ${formatFarmerRelativeDate(reportingDate, language)}`
+                  : formatFarmerRelativeDate(reportingDate, language, { withRatesSuffix: true })
+                : t('marketDataDate')}
             </span>
           </div>
         </div>
       </section>
 
-      {activeRecords.some((row) => row.provenanceType === 'DEMO_BENCHMARK' || row.provenanceType === 'SEEDED_BASELINE') && (
+      {(includeDemo || activeRecords.some((row) => row.provenanceType === 'DEMO_REFERENCE')) && (
+        <Banner
+          status="warning"
+          collapsible={false}
+          title={
+            language === 'hi'
+              ? 'डेमो संदर्भ डेटा सक्रिय — आधिकारिक APMC भाव नहीं'
+              : language === 'pa'
+              ? 'ਡੈਮੋ ਹਵਾਲਾ ਡਾਟਾ ਚਾਲੂ — ਅਧਿਕਾਰਤ APMC ਭਾਅ ਨਹੀਂ'
+              : 'DEMO REFERENCE MODE — Not Official APMC Data'
+          }
+          description={
+            language === 'hi'
+              ? 'DEMO_REFERENCE प्रविष्टियाँ केवल प्रदर्शन संदर्भ हैं और मंडी तुलना, वॉइस उत्तर तथा कैलकुलेटर गणना से बाहर रखी जाती हैं।'
+              : language === 'pa'
+              ? 'DEMO_REFERENCE ਰਿਕਾਰਡ ਸਿਰਫ਼ ਪ੍ਰਦਰਸ਼ਨ ਲਈ ਹਨ ਅਤੇ ਮੰਡੀ ਤੁਲਨਾ, ਆਵਾਜ਼ ਜਵਾਬਾਂ ਅਤੇ ਕੈਲਕੁਲੇਟਰ ਗਣਨਾਵਾਂ ਤੋਂ ਬਾਹਰ ਰੱਖੇ ਜਾਂਦੇ ਹਨ।'
+              : 'DEMO_REFERENCE rows are demonstration records only and are excluded from official comparisons, voice market guidance, and calculator totals.'
+          }
+          isDismissable
+          dismissLabel={t('dismiss')}
+          onDismiss={() => setIncludeDemo(false)}
+        />
+      )}
+
+      {activeRecords.some((row) => row.provenanceType === 'HISTORICAL_VERIFIED') && (
         <p className="text-xs text-ink-muted rounded-xl border border-line bg-surface-subtle px-3.5 py-2.5">
           {t('baselinePriceNotice')}
         </p>
@@ -715,7 +764,7 @@ export const PriceIntelligence: React.FC = () => {
                     : 'text-ink-muted hover:text-ink'
                 }`}
               >
-                {language === 'hi' ? 'सभी रिकॉर्ड' : language === 'pa' ? 'ਸਾਰੇ ਰਿਕਾਰਡ' : 'All Filings'}
+                {language === 'hi' ? 'सत्यापित रिकॉर्ड' : language === 'pa' ? 'ਪ੍ਰਮਾਣਿਤ ਰਿਕਾਰਡ' : 'Verified Filings'}
               </button>
               <button
                 type="button"
@@ -728,6 +777,28 @@ export const PriceIntelligence: React.FC = () => {
                 }`}
               >
                 {language === 'hi' ? 'लाइव एगमार्कनेट' : language === 'pa' ? 'ਲਾਈਵ ਐਗਮਾਰਕਨੈੱਟ' : 'Live Agmarknet'}
+              </button>
+              <button
+                type="button"
+                data-testid="prices-include-demo-toggle"
+                onClick={() => setIncludeDemo((v) => !v)}
+                className={`min-h-[36px] px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  includeDemo
+                    ? 'bg-amber-600 text-white shadow-subtle'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                {language === 'hi'
+                  ? includeDemo
+                    ? 'डेमो बंद करें'
+                    : '+ डेमो संदर्भ'
+                  : language === 'pa'
+                  ? includeDemo
+                    ? 'ਡੈਮੋ ਬੰਦ ਕਰੋ'
+                    : '+ ਡੈਮੋ ਹਵਾਲਾ'
+                  : includeDemo
+                  ? 'Hide Demo'
+                  : '+ Demo Reference'}
               </button>
             </div>
             {(selectedCommodity || selectedState || selectedDistrict || selectedMandi || selectedVariety || selectedProvenanceType || searchQuery) && (
@@ -752,15 +823,19 @@ export const PriceIntelligence: React.FC = () => {
           </div>
         </div>
 
-        {/* 1-Tap Commodity Horizontal Quick-Filter */}
-        <div className="flex items-center space-x-2 overflow-x-auto pb-1 select-none scrollbar-thin">
+        {/* 1-Tap Commodity Horizontal Quick-Filter with Scroll Navigation */}
+        <ScrollableChipRow
+          ariaLabel={t('selectCommodity')}
+          prevAriaLabel={language === 'hi' ? 'पिछली फसलें देखें' : language === 'pa' ? 'ਪਿਛਲੀਆਂ ਫ਼ਸਲਾਂ ਵੇਖੋ' : 'Previous crops'}
+          nextAriaLabel={language === 'hi' ? 'और फसलें देखें' : language === 'pa' ? 'ਹੋਰ ਫ਼ਸਲਾਂ ਵੇਖੋ' : 'More crops'}
+        >
           <button
             type="button"
             onClick={() => {
               setSelectedCommodity('');
               setSearchQuery('');
             }}
-            className={`min-h-[44px] px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+            className={`min-h-[42px] px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
               !selectedCommodity
                 ? 'bg-canopy text-white shadow-subtle'
                 : 'bg-surface-subtle text-ink-muted hover:text-ink border border-line'
@@ -768,33 +843,39 @@ export const PriceIntelligence: React.FC = () => {
           >
             {t('allCommodities')}
           </button>
-          {commodities.map((c) => {
-            const isSelected = selectedCommodity === c.code;
-            const localizedName = getCommodityName(
-              c.code,
-              (language === 'hi' ? c.nameHi : language === 'pa' ? c.namePa : c.nameEn) || c.nameEn
-            );
-            return (
-              <button
-                key={c.code}
-                type="button"
-                onClick={() => {
-                  setSelectedCommodity(isSelected ? '' : c.code);
-                  setSearchQuery('');
-                }}
-                className={`min-h-[44px] px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
-                  isSelected
-                    ? 'bg-canopy text-white shadow-subtle'
-                    : 'bg-surface-subtle text-ink hover:bg-canopy-soft border border-line'
-                }`}
-              >
-                {localizedName}
-              </button>
-            );
-          })}
-        </div>
+          {(() => {
+            const seenLabels = new Set<string>();
+            return commodities.map((c) => {
+              const localizedName = getCommodityName(
+                c.code,
+                (language === 'hi' ? c.nameHi : language === 'pa' ? c.namePa : c.nameEn) || c.nameEn
+              );
+              const dedupeKey = localizedName.trim().toLowerCase();
+              if (seenLabels.has(dedupeKey)) return null;
+              seenLabels.add(dedupeKey);
+              const isSelected = selectedCommodity === c.code;
+              return (
+                <button
+                  key={c.code}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCommodity(isSelected ? '' : c.code);
+                    setSearchQuery('');
+                  }}
+                  className={`min-h-[42px] px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+                    isSelected
+                      ? 'bg-canopy text-white shadow-subtle'
+                      : 'bg-surface-subtle text-ink hover:bg-canopy-soft border border-line'
+                  }`}
+                >
+                  {localizedName}
+                </button>
+              );
+            });
+          })()}
+        </ScrollableChipRow>
 
-        {/* Desktop Inline Selectors & Mobile Cult UI FamilyDrawer sharing one helper */}
+        {/* Desktop Inline Selectors & Mobile Drawer sharing one helper */}
         {(() => {
           const selectClass =
             'w-full min-h-[44px] bg-surface-subtle border border-line rounded-xl px-3.5 py-2 text-xs sm:text-sm text-ink focus:outline-none focus:border-canopy-bright disabled:opacity-50';
@@ -802,27 +883,7 @@ export const PriceIntelligence: React.FC = () => {
           const locationControls = (prefix: string) => (
             <>
               <div>
-                <label htmlFor={`${prefix}-commodity`} className="block text-[11px] font-semibold text-ink-muted mb-1">
-                  {t('selectCommodity')}
-                </label>
-                <select
-                  id={`${prefix}-commodity`}
-                  data-testid={prefix === 'price-filter' ? 'prices-commodity-select' : undefined}
-                  value={selectedCommodity}
-                  onChange={(e) => setSelectedCommodity(e.target.value)}
-                  className={selectClass}
-                >
-                  <option value="">{t('allCommodities')}</option>
-                  {commodities.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {getCommodityName(c.code, (language === "hi" ? c.nameHi : language === "pa" ? c.namePa : c.nameEn) || c.nameEn)} ({c.category})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor={`${prefix}-state`} className="block text-[11px] font-semibold text-ink-muted mb-1">
+                <label htmlFor={`${prefix}-state`} className="block text-xs font-semibold text-ink-muted mb-1">
                   {t('selectState')}
                 </label>
                 <select
@@ -839,14 +900,14 @@ export const PriceIntelligence: React.FC = () => {
                   <option value="">{t('allStates')}</option>
                   {states.map((s) => (
                     <option key={s} value={s}>
-                      {s}
+                      {localizeStateName(s, language)}
                     </option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label htmlFor={`${prefix}-district`} className="block text-[11px] font-semibold text-ink-muted mb-1">
+                <label htmlFor={`${prefix}-district`} className="block text-xs font-semibold text-ink-muted mb-1">
                   {t('selectDistrict')}
                 </label>
                 <select
@@ -870,7 +931,7 @@ export const PriceIntelligence: React.FC = () => {
               </div>
 
               <div>
-                <label htmlFor={`${prefix}-mandi`} className="block text-[11px] font-semibold text-ink-muted mb-1">
+                <label htmlFor={`${prefix}-mandi`} className="block text-xs font-semibold text-ink-muted mb-1">
                   {t('selectMandi')}
                 </label>
                 <select
@@ -891,8 +952,8 @@ export const PriceIntelligence: React.FC = () => {
 
               {commodityVarieties.length > 0 && (
                 <div>
-                  <label htmlFor={`${prefix}-variety`} className="block text-[11px] font-semibold text-ink-muted mb-1">
-                    Variety
+                  <label htmlFor={`${prefix}-variety`} className="block text-xs font-semibold text-ink-muted mb-1">
+                    {language === 'hi' ? 'किस्म (Variety)' : language === 'pa' ? 'ਕਿਸਮ (Variety)' : 'Variety'}
                   </label>
                   <select
                     id={`${prefix}-variety`}
@@ -901,7 +962,9 @@ export const PriceIntelligence: React.FC = () => {
                     onChange={(e) => setSelectedVariety(e.target.value)}
                     className={selectClass}
                   >
-                    <option value="">All Varieties</option>
+                    <option value="">
+                      {language === 'hi' ? 'सभी किस्में' : language === 'pa' ? 'ਸਾਰੀਆਂ ਕਿਸਮਾਂ' : 'All Varieties'}
+                    </option>
                     {commodityVarieties.map((v) => (
                       <option key={v} value={v}>
                         {v}
@@ -916,8 +979,8 @@ export const PriceIntelligence: React.FC = () => {
           return (
             <>
               <div
-                className={`hidden md:grid grid-cols-2 lg:grid-cols-4 ${
-                  commodityVarieties.length > 0 ? 'xl:grid-cols-5' : ''
+                className={`hidden md:grid grid-cols-1 sm:grid-cols-3 ${
+                  commodityVarieties.length > 0 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'
                 } gap-3 pt-1`}
               >
                 {locationControls('price-filter')}
@@ -954,7 +1017,20 @@ export const PriceIntelligence: React.FC = () => {
         })()}
       </section>
 
-      {loadingPrices && isOnline && !isUsingCache && <LoadingSpinner message={t('loading')} />}
+      {loadingPrices && isOnline && !isUsingCache && (
+        <section
+          data-testid="prices-table-skeleton"
+          aria-busy="true"
+          className="rounded-2xl border border-line bg-surface overflow-hidden shadow-card p-5 space-y-3"
+        >
+          <div className="h-5 w-48 rounded-lg ms-shimmer" />
+          <div className="space-y-2.5">
+            {Array.from({ length: 8 }).map((_, idx) => (
+              <div key={idx} className="h-14 rounded-xl border border-line ms-shimmer" />
+            ))}
+          </div>
+        </section>
+      )}
 
       {errorPrices && !isUsingCache && (
         <ErrorMessage
@@ -963,8 +1039,8 @@ export const PriceIntelligence: React.FC = () => {
         />
       )}
 
-      {/* Animated Summary KPI Bento Grid */}
-      {summary && displayedRecords.length > 0 && (
+      {/* Animated Summary KPI Bento Grid (Only shown for homogeneous single-crop results) */}
+      {summary && displayedRecords.length > 0 ? (
         <GsapStaggerGrid
           depKey={`${displayedRecords.length}-${selectedCommodity}-${selectedMandi}`}
           className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4"
@@ -975,7 +1051,7 @@ export const PriceIntelligence: React.FC = () => {
             value={summary.avgModal}
             numericValue={summary.avgModal}
             prefix="₹"
-            unit={t('perQuintal')}
+            unit={formatPriceUnit(summary.unitCode, language)}
             variant="emerald"
             badge={labels.avgBadge}
             icon={<Scales weight="duotone" className="w-4 h-4" />}
@@ -986,7 +1062,7 @@ export const PriceIntelligence: React.FC = () => {
             value={summary.minOverall}
             numericValue={summary.minOverall}
             prefix="₹"
-            unit={t('perQuintal')}
+            unit={formatPriceUnit(summary.unitCode, language)}
             badge={labels.floorBadge}
             icon={<TrendUp weight="duotone" className="w-4 h-4" />}
           />
@@ -996,7 +1072,7 @@ export const PriceIntelligence: React.FC = () => {
             value={summary.maxOverall}
             numericValue={summary.maxOverall}
             prefix="₹"
-            unit={t('perQuintal')}
+            unit={formatPriceUnit(summary.unitCode, language)}
             variant="saffron"
             badge={labels.peakBadge}
             icon={<Grains weight="duotone" className="w-4 h-4" />}
@@ -1004,13 +1080,23 @@ export const PriceIntelligence: React.FC = () => {
           <MetricTile
             className="gs-stagger-item"
             label={t('reportedArrivals')}
-            value={summary.totalArrivals ?? '—'}
-            numericValue={summary.totalArrivals}
-            unit={summary.totalArrivals === undefined ? undefined : 'Qtl'}
+            value={summary.totalArrivals !== undefined ? summary.totalArrivals.toLocaleString('en-IN') : '—'}
+            unit={summary.totalArrivals === undefined ? undefined : formatPriceUnit('QUINTAL', language, false)}
             subtext={summary.totalArrivals === undefined ? t('arrivalsUnavailable') : undefined}
             icon={<ShieldCheck weight="duotone" className="w-4 h-4" />}
           />
         </GsapStaggerGrid>
+      ) : (
+        displayedRecords.length > 0 &&
+        !loadingPrices && (
+          <p className="text-xs text-ink-muted rounded-xl border border-line bg-surface px-4 py-2.5">
+            {language === 'hi'
+              ? 'औसत, न्यूनतम व अधिकतम भाव सारांश देखने के लिए ऊपर किसी एक फसल (जैसे गेहूं, सरसों, जीरा) पर टैप करें।'
+              : language === 'pa'
+              ? 'ਔਸਤ, ਘੱਟੋ-ਘੱਟ ਅਤੇ ਵੱਧ ਤੋਂ ਵੱਧ ਭਾਅ ਵੇਖਣ ਲਈ ਉੱਪਰ ਕਿਸੇ ਇੱਕ ਫ਼ਸਲ ਦੀ ਚੋਣ ਕਰੋ।'
+              : 'Select a single commodity above to view min, modal, and max summary rates.'}
+          </p>
+        )
       )}
 
       {/* Market Filings Table & Mobile Card Stream */}
@@ -1022,16 +1108,28 @@ export const PriceIntelligence: React.FC = () => {
           <div className="px-5 py-4 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <h2 className="font-display text-sm sm:text-base font-bold text-ink flex items-center space-x-2">
               <span>{labels.tableTitle}</span>
-              <span className="text-xs font-mono font-normal text-ink-muted">
-                ({displayedRecords.length} {labels.recordsUnit})
+              <span className="text-xs font-mono font-normal text-ink-muted tnum">
+                ({displayedRecords.length.toLocaleString('en-IN')} {labels.recordsUnit})
               </span>
             </h2>
-            <div className="text-xs text-ink-muted flex items-center space-x-2 font-mono">
-              <Calendar weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright" />
+            <div className="text-xs text-ink-muted flex items-center space-x-2">
+              <Calendar weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright shrink-0" />
               <span>
                 {isUsingCache
-                  ? `IndexedDB · ${lastSyncedAt ? new Date(lastSyncedAt).toLocaleDateString() : 'Local'}`
-                  : 'Agmarknet / State APMC'}
+                  ? `${labels.verifiedBadge} · ${
+                      lastSyncedAt
+                        ? formatIndianDateNumeric(lastSyncedAt)
+                        : language === 'hi'
+                        ? 'स्थानीय कैशे'
+                        : language === 'pa'
+                        ? 'ਲੋਕਲ ਕੈਸ਼'
+                        : 'Local Cache'
+                    }`
+                  : language === 'hi'
+                  ? 'स्रोत: Agmarknet · राज्य मंडी बोर्ड'
+                  : language === 'pa'
+                  ? 'ਸਰੋਤ: Agmarknet · ਰਾਜ ਮੰਡੀ ਬੋਰਡ'
+                  : 'Source: Agmarknet · State APMC Boards'}
               </span>
             </div>
           </div>
@@ -1041,6 +1139,7 @@ export const PriceIntelligence: React.FC = () => {
             <SortablePriceTable
               rows={displayedRecords as PriceTableRow[]}
               labels={labels}
+              language={language}
               t={t}
               getCommodityName={getCommodityName}
               getMandiName={getMandiName}
@@ -1073,7 +1172,7 @@ export const PriceIntelligence: React.FC = () => {
                         </div>
                         <div className="text-xs text-ink-muted flex items-center flex-wrap gap-x-1.5 mt-0.5">
                           <span className="truncate">
-                            {mandiName} ({r.district})
+                            {mandiName} ({r.district}, {localizeStateName(r.state, language)})
                           </span>
                           <span aria-hidden="true" className="text-ink-subtle">·</span>
                           {renderProvenanceBadge(r.provenanceType, r.verified, t)}
@@ -1083,7 +1182,9 @@ export const PriceIntelligence: React.FC = () => {
                         <div className="text-base font-bold text-canopy dark:text-canopy-bright tnum font-mono">
                           ₹{r.modalPrice.toLocaleString('en-IN')}
                         </div>
-                        <div className="text-[11px] text-ink-muted font-mono tnum">{r.priceDate}</div>
+                        <div className="text-xs text-ink-muted font-medium">
+                          {formatFarmerRelativeDate(r.priceDate, language)}
+                        </div>
                       </div>
                     </div>
 
@@ -1091,7 +1192,7 @@ export const PriceIntelligence: React.FC = () => {
                       minPrice={r.minPrice}
                       modalPrice={r.modalPrice}
                       maxPrice={r.maxPrice}
-                      unit={r.unit || '₹/Qtl'}
+                      unit={formatPriceUnit(r.unit, language)}
                     />
                   </motion.div>
                 );
@@ -1109,7 +1210,9 @@ export const PriceIntelligence: React.FC = () => {
             isDisabled={page === 0 || loadingPrices}
             onClick={() => setPageSelection({ filters: filterKey, page: Math.max(0, page - 1) })}
           />
-          <p className="text-sm text-ink-muted">{t('pricePage')} {page + 1}</p>
+          <p className="text-sm text-ink-muted">
+            {t('pricePage')} {(page + 1).toLocaleString('en-IN')}
+          </p>
           <Button
             label={t('nextPricePage')}
             variant="secondary"
@@ -1121,19 +1224,71 @@ export const PriceIntelligence: React.FC = () => {
 
       {/* Astryx Empty State */}
       {displayedRecords.length === 0 && !loadingPrices && (
-        <section className="rounded-2xl border border-line bg-surface p-6 shadow-subtle">
+        <section
+          data-testid="prices-empty-state"
+          className="rounded-2xl border border-line bg-surface p-6 shadow-subtle"
+        >
           <EmptyState
             icon={<LottieBadge variant="empty" className="w-16 h-16" />}
             title={!isOnline ? t('offlineNoDataMsg') : t('noPriceData')}
             description={!isOnline ? t('offlineBannerText') : t('noPriceNotice')}
             actions={
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <Button label={t('filterReset')} variant="primary" onClick={handleResetFilters} />
-                <Button
-                  label={getCommodityName('WHEAT', 'Wheat')}
-                  variant="secondary"
-                  onClick={() => setSelectedCommodity('WHEAT')}
-                />
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <span className="text-xs text-ink-muted">
+                    {language === 'hi'
+                      ? 'इन्हें आज़माएं:'
+                      : language === 'pa'
+                      ? 'ਇਹ ਖੋਜ ਕੇ ਵੇਖੋ:'
+                      : 'Try searching:'}
+                  </span>
+                  {(language === 'hi'
+                    ? ['गेहूं', 'सरसों', 'जीरा', 'प्याज़', 'कोटा', 'खन्ना']
+                    : language === 'pa'
+                    ? ['ਕਣਕ', 'ਸਰ੍ਹੋਂ', 'ਜ਼ੀਰਾ', 'ਪਿਆਜ਼', 'ਖੰਨਾ']
+                    : ['Wheat', 'Mustard', 'Cumin', 'Onion', 'Kota', 'Khanna']
+                  ).map((suggestion) => (
+                    <button
+                      key={suggestion}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCommodity('');
+                        setSelectedState('');
+                        setSelectedDistrict('');
+                        setSelectedMandi('');
+                        setSelectedVariety('');
+                        setSelectedProvenanceType('');
+                        setSearchQuery(suggestion);
+                      }}
+                      className="min-h-[34px] px-3 py-1 rounded-full bg-surface-subtle border border-line hover:border-canopy/50 text-xs font-medium text-ink cursor-pointer"
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Button label={t('filterReset')} variant="primary" onClick={handleResetFilters} />
+                  {isOnline && (
+                    <Button
+                      label={labels.refreshBtn}
+                      variant="secondary"
+                      onClick={handleRefreshPrices}
+                    />
+                  )}
+                  {!includeDemo && (
+                    <Button
+                      label={
+                        language === 'hi'
+                          ? 'डेमो संदर्भ देखें (आधिकारिक नहीं)'
+                          : language === 'pa'
+                          ? 'ਡੈਮੋ ਹਵਾਲਾ ਵੇਖੋ (ਅਧਿਕਾਰਤ ਨਹੀਂ)'
+                          : 'Show Demo Reference (Not Official)'
+                      }
+                      variant="secondary"
+                      onClick={() => setIncludeDemo(true)}
+                    />
+                  )}
+                </div>
               </div>
             }
           />
@@ -1153,6 +1308,7 @@ interface SortablePriceTableProps {
     colMandi: string;
     colLocation: string;
   };
+  language: Language;
   t: (key: string) => string;
   getCommodityName: (code: string, fallback: string) => string;
   getMandiName: (code: string, fallback: string) => string;
@@ -1161,6 +1317,7 @@ interface SortablePriceTableProps {
 const SortablePriceTable: React.FC<SortablePriceTableProps> = ({
   rows,
   labels,
+  language,
   t,
   getCommodityName,
   getMandiName,
@@ -1226,7 +1383,7 @@ const SortablePriceTable: React.FC<SortablePriceTableProps> = ({
         width: proportional(1.1, { minWidth: 120 }),
         renderCell: (r) => (
           <span className="text-ink-muted">
-            {r.district}, {r.state}
+            {r.district}, {localizeStateName(r.state, language)}
           </span>
         ),
       },
@@ -1274,7 +1431,9 @@ const SortablePriceTable: React.FC<SortablePriceTableProps> = ({
         sortable: true,
         renderCell: (r) => (
           <span className="font-mono tnum text-ink">
-            {r.arrivalQuantity ? `${r.arrivalQuantity} Qtl` : '-'}
+            {r.arrivalQuantity !== null && r.arrivalQuantity !== undefined
+              ? formatArrivalQuantity(r.arrivalQuantity, language)
+              : '—'}
           </span>
         ),
       },
@@ -1282,14 +1441,19 @@ const SortablePriceTable: React.FC<SortablePriceTableProps> = ({
         key: 'priceDate',
         header: t('reportingDateLabel'),
         align: 'center',
-        width: proportional(0.9, { minWidth: 100 }),
+        width: proportional(1.0, { minWidth: 115 }),
         sortable: true,
         renderCell: (r) => (
-          <span className="font-mono tnum text-xs text-ink-muted">{r.priceDate}</span>
+          <span
+            className="text-xs text-ink-muted font-medium whitespace-nowrap"
+            title={formatIndianDateNumeric(r.priceDate)}
+          >
+            {formatFarmerRelativeDate(r.priceDate, language)}
+          </span>
         ),
       },
     ],
-    [labels, t, getCommodityName, getMandiName]
+    [labels, t, language, getCommodityName, getMandiName]
   );
 
   return (

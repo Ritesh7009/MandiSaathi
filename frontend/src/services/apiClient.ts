@@ -4,6 +4,12 @@ import {
   Mandi,
   PriceRecord,
   PriceComparison,
+  SellingCalculatorInput,
+  SellingCalculatorResult,
+  DistrictWeatherPayload,
+  WatchlistState,
+  NotificationEvent,
+  LanguageSupportInfo,
   GovernmentScheme,
   Complaint,
   ComplaintRequest,
@@ -12,6 +18,25 @@ import {
   SyncStatus,
   ApiError,
 } from '../types';
+import { getOptionalAuthHeaders } from '../lib/firebase';
+
+const WATCHLIST_CLIENT_KEY = 'mandisaathi_watchlist_client_key';
+
+function getOrCreateWatchlistClientKey(): string {
+  if (typeof window === 'undefined') return 'ssr-watchlist-key';
+  try {
+    let key = localStorage.getItem(WATCHLIST_CLIENT_KEY) || '';
+    if (!key || key.length < 12) {
+      const bytes = new Uint8Array(12);
+      crypto.getRandomValues(bytes);
+      key = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem(WATCHLIST_CLIENT_KEY, key);
+    }
+    return key;
+  } catch {
+    return 'local-client-key';
+  }
+}
 
 export function resolveApiBaseUrl(): string {
   const configured = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
@@ -51,17 +76,28 @@ class ApiClientError extends Error {
   }
 }
 
-async function fetchJson<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+async function fetchJson<T>(
+  endpoint: string,
+  options: RequestInit & { attachAuth?: boolean; attachWatchlistKey?: boolean } = {},
+): Promise<T> {
+  const { attachAuth = false, attachWatchlistKey = false, ...fetchOpts } = options;
   const url = `${API_BASE_URL}${endpoint}`;
-  const headers = {
+  const authHeaders = attachAuth ? await getOptionalAuthHeaders() : {};
+  const watchlistHeaders: Record<string, string> = attachWatchlistKey
+    ? { 'X-Watchlist-Key': getOrCreateWatchlistClientKey() }
+    : {};
+
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    'Accept': 'application/json',
-    ...options.headers,
+    Accept: 'application/json',
+    ...authHeaders,
+    ...watchlistHeaders,
+    ...(fetchOpts.headers as Record<string, string> | undefined),
   };
 
   try {
     const response = await fetch(url, {
-      ...options,
+      ...fetchOpts,
       headers,
     });
 
@@ -70,7 +106,7 @@ async function fetchJson<T>(endpoint: string, options: RequestInit = {}): Promis
       try {
         errorData = await response.json();
       } catch {
-        // Non-JSON response
+        // Non-JSON error body
       }
       const message = errorData?.message || `HTTP ${response.status}: ${response.statusText}`;
       throw new ApiClientError(response.status, message, errorData);
@@ -81,14 +117,27 @@ async function fetchJson<T>(endpoint: string, options: RequestInit = {}): Promis
     if (err instanceof ApiClientError) {
       throw err;
     }
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiClientError(0, 'Request cancelled by user.');
+    }
     const message = err instanceof Error ? err.message : 'Network request failed';
     throw new ApiClientError(0, `Cannot connect to MandiSaathi API: ${message}`);
   }
 }
 
 export const api = {
-  // System Health
+  // System Health & Capabilities
   checkHealth: (): Promise<HealthResponse> => fetchJson<HealthResponse>('/api/v1/health'),
+
+  getLanguageSupport: (): Promise<Record<string, LanguageSupportInfo>> =>
+    fetchJson<Record<string, LanguageSupportInfo>>('/api/v1/languages/support'),
+
+  syncAuthSession: (preferredLanguage: string, displayName?: string): Promise<{ authenticated: boolean; user: { uid: string; email: string; displayName: string | null; preferredLanguage: string } }> =>
+    fetchJson('/api/v1/auth/session', {
+      method: 'POST',
+      attachAuth: true,
+      body: JSON.stringify({ preferredLanguage, displayName }),
+    }),
 
   // Commodities
   getCommodities: (category?: string): Promise<Commodity[]> => {
@@ -111,7 +160,7 @@ export const api = {
   getMandiByCode: (code: string): Promise<Mandi> =>
     fetchJson<Mandi>(`/api/v1/mandis/${encodeURIComponent(code)}`),
 
-  // Mandi Price Intelligence
+  // Mandi Price Intelligence (Strict Provenance)
   getPrices: (
     commodityCode?: string,
     mandiCode?: string,
@@ -122,6 +171,7 @@ export const api = {
       provenanceType?: string;
       priceDate?: string;
       search?: string;
+      includeDemo?: boolean;
       page?: number;
       size?: number;
     },
@@ -135,6 +185,7 @@ export const api = {
     if (filters?.provenanceType) params.set('provenanceType', filters.provenanceType);
     if (filters?.priceDate) params.set('priceDate', filters.priceDate);
     if (filters?.search) params.set('search', filters.search);
+    if (filters?.includeDemo) params.set('includeDemo', 'true');
     if (filters?.page !== undefined) params.set('page', String(filters.page));
     if (filters?.size !== undefined) params.set('size', String(filters.size));
     const qs = params.toString() ? `?${params.toString()}` : '';
@@ -150,15 +201,63 @@ export const api = {
       body: JSON.stringify({ commodityCode, mandiCodes: mandiCodes || [], variety }),
     }),
 
+  calculateSellingReturn: (input: SellingCalculatorInput): Promise<SellingCalculatorResult> =>
+    fetchJson<SellingCalculatorResult>('/api/v1/prices/calculate', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+
   syncMandiPrices: (adminKey?: string): Promise<IngestionSummary> =>
     fetchJson<IngestionSummary>('/api/v1/prices/sync', {
       method: 'POST',
+      attachAuth: true,
+      attachWatchlistKey: true,
       headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
     }),
 
   getSyncStatus: (adminKey?: string): Promise<SyncStatus> =>
     fetchJson<SyncStatus>('/api/v1/prices/sync/status', {
+      attachAuth: true,
       headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
+    }),
+
+  // Weather Integration
+  getWeather: (district = 'Ludhiana'): Promise<DistrictWeatherPayload> =>
+    fetchJson<DistrictWeatherPayload>(`/api/v1/weather?district=${encodeURIComponent(district)}`),
+
+  // Watchlist & Notification Delivery
+  getWatchlist: (): Promise<WatchlistState> =>
+    fetchJson<WatchlistState>('/api/v1/watchlist', {
+      attachAuth: true,
+      attachWatchlistKey: true,
+    }),
+
+  saveWatchlist: (payload: Partial<WatchlistState>): Promise<WatchlistState> =>
+    fetchJson<WatchlistState>('/api/v1/watchlist', {
+      method: 'PUT',
+      attachAuth: true,
+      attachWatchlistKey: true,
+      body: JSON.stringify(payload),
+    }),
+
+  unsubscribeWatchlistAlerts: (): Promise<WatchlistState> =>
+    fetchJson<WatchlistState>('/api/v1/watchlist/alerts', {
+      method: 'DELETE',
+      attachAuth: true,
+      attachWatchlistKey: true,
+    }),
+
+  getNotifications: (): Promise<NotificationEvent[]> =>
+    fetchJson<NotificationEvent[]>('/api/v1/notifications', {
+      attachAuth: true,
+      attachWatchlistKey: true,
+    }),
+
+  ackNotification: (id: number): Promise<{ acknowledged: boolean; id: number }> =>
+    fetchJson<{ acknowledged: boolean; id: number }>(`/api/v1/notifications/${id}/ack`, {
+      method: 'POST',
+      attachAuth: true,
+      attachWatchlistKey: true,
     }),
 
   // Government Schemes
@@ -182,6 +281,7 @@ export const api = {
 
   getComplaints: (adminKey?: string): Promise<Complaint[]> =>
     fetchJson<Complaint[]>('/api/v1/complaints', {
+      attachAuth: true,
       headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
     }),
 
@@ -189,17 +289,34 @@ export const api = {
     const headers: Record<string, string> = {};
     if (trackingToken) headers['X-Tracking-Token'] = trackingToken;
     if (adminKey) headers['X-Admin-Key'] = adminKey;
-    return fetchJson<Complaint>(`/api/v1/complaints/${encodeURIComponent(referenceNumber)}`, { headers });
+    return fetchJson<Complaint>(`/api/v1/complaints/${encodeURIComponent(referenceNumber)}`, {
+      attachAuth: true,
+      headers,
+    });
+  },
+
+  deleteComplaint: (referenceNumber: string, trackingToken?: string): Promise<{ deleted: boolean; referenceNumber: string }> => {
+    const headers: Record<string, string> = {};
+    if (trackingToken) headers['X-Tracking-Token'] = trackingToken;
+    return fetchJson<{ deleted: boolean; referenceNumber: string }>(
+      `/api/v1/complaints/${encodeURIComponent(referenceNumber)}`,
+      {
+        method: 'DELETE',
+        attachAuth: true,
+        headers,
+      },
+    );
   },
 
   // Voice Assistant
-  sendVoiceQuery: (queryText: string, language?: string): Promise<VoiceQueryResponse> =>
+  sendVoiceQuery: (queryText: string, language?: string, signal?: AbortSignal): Promise<VoiceQueryResponse> =>
     fetchJson<VoiceQueryResponse>('/api/v1/voice/query', {
       method: 'POST',
+      signal,
       body: JSON.stringify({ queryText, language: language || 'hi' }),
     }),
 
-  sendVoiceAudio: async (audioBlob: Blob, language?: string): Promise<VoiceQueryResponse> => {
+  sendVoiceAudio: async (audioBlob: Blob, language?: string, signal?: AbortSignal): Promise<VoiceQueryResponse> => {
     const url = `${API_BASE_URL}/api/v1/voice/audio`;
     const formData = new FormData();
     formData.append('audio', audioBlob, 'recording.wav');
@@ -212,17 +329,16 @@ export const api = {
         const response = await fetch(url, {
           method: 'POST',
           body: formData,
+          signal,
           headers: {
             Accept: 'application/json',
           },
         });
 
-        // Handle HTTP 429 rate limit respecting Retry-After header
         if (response.status === 429 && !isRetry) {
           const retryHeader = response.headers.get('Retry-After');
           const retrySec = retryHeader ? parseInt(retryHeader, 10) : 2;
           const delayMs = Math.min(10000, Math.max(1000, (isNaN(retrySec) ? 2 : retrySec) * 1000));
-          console.warn(`[Voice API] HTTP 429 rate limit encountered. Retrying in ${delayMs}ms...`);
           await new Promise((resolve) => setTimeout(resolve, delayMs));
           return await executeUpload(true);
         }
@@ -248,6 +364,9 @@ export const api = {
       } catch (err) {
         if (err instanceof ApiClientError) {
           throw err;
+        }
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          throw new ApiClientError(0, 'Voice request cancelled.');
         }
         const message = err instanceof Error ? err.message : 'Audio upload failed';
         throw new ApiClientError(0, `Cannot process audio query: ${message}`);

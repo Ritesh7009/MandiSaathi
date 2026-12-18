@@ -23,6 +23,7 @@ import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { useLanguage } from '../context/LanguageContext';
 import { api } from '../services/apiClient';
 import { useWebCmdPage } from '../services/webcmdBridge';
+import { localizeStateName, sanitizeCommoditySpelling, formatPriceUnit, formatFarmerRelativeDate } from '../utils/format';
 import { PriceRecord } from '../types';
 import {
   INDIAN_CROPS,
@@ -34,7 +35,7 @@ import {
 } from '../data/indianCrops';
 
 export const CropEncyclopedia: React.FC = () => {
-  const { language, getMandiName } = useLanguage();
+  const { language, getCommodityName, getMandiName } = useLanguage();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -151,13 +152,23 @@ export const CropEncyclopedia: React.FC = () => {
       dynamicCrops.push({
         id: code.toLowerCase(),
         commodityCode: code,
-        nameEn: comm.nameEn,
-        nameHi: comm.nameHi || comm.nameEn,
-        namePa: comm.namePa || comm.nameEn,
-        scientificName: 'Agmarknet Live Commodity',
+        nameEn: sanitizeCommoditySpelling(comm.nameEn),
+        nameHi: comm.nameHi || getCommodityName(code, comm.nameEn),
+        namePa: comm.namePa || getCommodityName(code, comm.nameEn),
+        scientificName:
+          language === 'hi'
+            ? 'एगमार्कनेट लाइव जिंस'
+            : language === 'pa'
+            ? 'ਐਗਮਾਰਕਨੈੱਟ ਲਾਈਵ ਫ਼ਸਲ'
+            : 'Agmarknet Live Commodity',
         category,
         season: category === 'Fruits & Plantation' ? 'Perennial' : 'Kharif',
-        durationDays: 'Seasonal / Market Active',
+        durationDays:
+          language === 'hi'
+            ? 'मौसमी / सक्रिय मंडी फसल'
+            : language === 'pa'
+            ? 'ਮੌਸਮੀ / ਮੰਡੀ ਵਿੱਚ ਸਰਗਰਮ'
+            : 'Seasonal / Market Active',
         sowingWindow: 'Region-specific Agromet Calendar (ICAR / SAU)',
         harvestWindow: 'Active harvest & arrival window in APMC yards',
         majorStates: states.length > 0 ? states : ['All-India APMCs'],
@@ -176,7 +187,7 @@ export const CropEncyclopedia: React.FC = () => {
     }
 
     return [...INDIAN_CROPS, ...dynamicCrops];
-  }, [commodities, marketByCommodity]);
+  }, [commodities, marketByCommodity, getCommodityName, language]);
 
   const liveActiveCropCount = useMemo(
     () =>
@@ -198,8 +209,58 @@ export const CropEncyclopedia: React.FC = () => {
     }
   }, [searchParams, allCropProfiles]);
 
-  const getCropTitle = (crop: IndianCropProfile) =>
-    language === 'hi' ? crop.nameHi : language === 'pa' ? crop.namePa : crop.nameEn;
+  const getCropTitle = (crop: IndianCropProfile) => {
+    if (crop.commodityCode) {
+      return getCommodityName(crop.commodityCode, language === 'hi' ? crop.nameHi : language === 'pa' ? crop.namePa : crop.nameEn);
+    }
+    return language === 'hi' ? crop.nameHi : language === 'pa' ? crop.namePa : crop.nameEn;
+  };
+
+  const localizeSeason = (season: CropSeason): string => {
+    if (language === 'hi') {
+      if (season === 'Kharif') return 'खरीफ';
+      if (season === 'Rabi') return 'रबी';
+      if (season === 'Zaid') return 'जायद';
+      if (season === 'Perennial') return 'बारहमासी';
+    }
+    if (language === 'pa') {
+      if (season === 'Kharif') return 'ਖਰੀਫ';
+      if (season === 'Rabi') return 'ਰਬੀ';
+      if (season === 'Zaid') return 'ਜ਼ਾਇਦ';
+      if (season === 'Perennial') return 'ਸਦਾਬਹਾਰ';
+    }
+    return season;
+  };
+
+  const localizeCategory = (cat: CropCategory): string => {
+    if (language === 'hi') {
+      const map: Record<CropCategory, string> = {
+        Cereals: 'अनाज',
+        Millets: 'मोटे अनाज (श्री अन्न)',
+        Pulses: 'दलहन',
+        Oilseeds: 'तिलहन',
+        Spices: 'मसाले',
+        Vegetables: 'सब्ज़ियाँ',
+        'Fruits & Plantation': 'फल एवं बागवानी',
+        'Cash & Fibre': 'नकदी व रेशा फसलें',
+      };
+      return map[cat] || cat;
+    }
+    if (language === 'pa') {
+      const map: Record<CropCategory, string> = {
+        Cereals: 'ਅਨਾਜ',
+        Millets: 'ਮੋਟੇ ਅਨਾਜ',
+        Pulses: 'ਦਾਲਾਂ',
+        Oilseeds: 'ਤੇਲ ਬੀਜ',
+        Spices: 'ਮਸਾਲੇ',
+        Vegetables: 'ਸਬਜ਼ੀਆਂ',
+        'Fruits & Plantation': 'ਫ਼ਲ ਅਤੇ ਬਾਗਬਾਨੀ',
+        'Cash & Fibre': 'ਨਕਦੀ ਤੇ ਰੇਸ਼ਾ ਫ਼ਸਲਾਂ',
+      };
+      return map[cat] || cat;
+    }
+    return cat;
+  };
 
   const filteredCrops = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -384,25 +445,25 @@ export const CropEncyclopedia: React.FC = () => {
           <div className="grid grid-cols-3 divide-x divide-line pt-3 lg:pt-0 lg:pl-6 border-t lg:border-t-0 lg:border-l border-line text-center shrink-0">
             <div className="px-4 py-1">
               <div className="font-display font-extrabold text-xl text-canopy dark:text-canopy-bright tnum">
-                {allCropProfiles.length}
+                {allCropProfiles.length.toLocaleString('en-IN')}
               </div>
-              <div className="text-[11px] font-medium text-ink-muted">
+              <div className="text-xs font-medium text-ink-muted">
                 {language === 'hi' ? 'फ़सलें' : language === 'pa' ? 'ਫ਼ਸਲਾਂ' : 'Crops'}
               </div>
             </div>
             <div className="px-4 py-1">
               <div className="font-display font-extrabold text-xl text-ink tnum">
-                {mandis.length || 105}
+                {(mandis.length || 105).toLocaleString('en-IN')}
               </div>
-              <div className="text-[11px] font-medium text-ink-muted">
+              <div className="text-xs font-medium text-ink-muted">
                 {language === 'hi' ? 'मंडियाँ' : language === 'pa' ? 'ਮੰਡੀਆਂ' : 'APMCs'}
               </div>
             </div>
             <div className="px-4 py-1">
               <div className="font-display font-extrabold text-xl text-saffron tnum">
-                {CROP_CATEGORIES.length}
+                {CROP_CATEGORIES.length.toLocaleString('en-IN')}
               </div>
-              <div className="text-[11px] font-medium text-ink-muted">
+              <div className="text-xs font-medium text-ink-muted">
                 {language === 'hi' ? 'श्रेणियाँ' : language === 'pa' ? 'ਸ਼੍ਰੇਣੀਆਂ' : 'Groups'}
               </div>
             </div>
@@ -471,7 +532,7 @@ export const CropEncyclopedia: React.FC = () => {
                     : 'bg-surface-subtle text-ink-muted border-line hover:text-ink'
                 }`}
               >
-                {season}
+                {localizeSeason(season)}
               </button>
             ))}
             <button
@@ -519,7 +580,7 @@ export const CropEncyclopedia: React.FC = () => {
                   : 'bg-surface-subtle text-ink-muted border-line hover:text-ink'
               }`}
             >
-              {cat}
+              {localizeCategory(cat)}
             </button>
           ))}
         </div>
@@ -529,10 +590,12 @@ export const CropEncyclopedia: React.FC = () => {
       {filteredCrops.length === 0 ? (
         <div className="bg-surface rounded-3xl border border-line p-8">
           <EmptyState
-            title={language === 'hi' ? 'कोई फसल नहीं मिली' : 'No matching crop found'}
+            title={language === 'hi' ? 'कोई फसल नहीं मिली' : language === 'pa' ? 'ਕੋਈ ਫ਼ਸਲ ਨਹੀਂ ਮਿਲੀ' : 'No matching crop found'}
             description={
               language === 'hi'
                 ? 'कृपया खोज शब्द बदलें या सभी श्रेणियाँ चुनें।'
+                : language === 'pa'
+                ? 'ਕਿਰਪਾ ਕਰਕੇ ਖੋਜ ਸ਼ਬਦ ਬਦਲੋ ਜਾਂ ਸਾਰੀਆਂ ਸ਼੍ਰੇਣੀਆਂ ਚੁਣੋ।'
                 : 'Try clearing filters or searching by English/Hindi name, variety, or state.'
             }
             actions={
@@ -547,7 +610,7 @@ export const CropEncyclopedia: React.FC = () => {
                 }}
                 className="px-4 py-2 rounded-full bg-canopy text-white text-xs font-semibold cursor-pointer"
               >
-                {language === 'hi' ? 'फ़िल्टर रीसेट करें' : 'Reset Filters'}
+                {language === 'hi' ? 'फ़िल्टर रीसेट करें' : language === 'pa' ? 'ਫ਼ਿਲਟਰ ਰੀਸੈੱਟ ਕਰੋ' : 'Reset Filters'}
               </button>
             }
           />
@@ -558,7 +621,6 @@ export const CropEncyclopedia: React.FC = () => {
             const liveStats = crop.commodityCode
               ? marketByCommodity.get(crop.commodityCode.toUpperCase())
               : undefined;
-            const unitShort = liveStats?.unit === 'KG' ? 'kg' : 'Qtl';
 
             return (
               <button
@@ -580,26 +642,38 @@ export const CropEncyclopedia: React.FC = () => {
                       </div>
                     </div>
                     <span className={`text-xs font-semibold shrink-0 ${seasonTextColor(crop.season)}`}>
-                      {crop.season}
+                      {localizeSeason(crop.season)}
                     </span>
                   </div>
 
                   {/* Single unboxed metadata line */}
                   <div className="text-xs font-mono text-ink-muted">
-                    {crop.category} · {crop.durationDays}
+                    {localizeCategory(crop.category)} · {crop.durationDays}
                   </div>
 
                   <div className="space-y-1.5 text-xs text-ink-muted">
                     <div className="flex items-center gap-1.5">
                       <Calendar weight="duotone" className="w-3.5 h-3.5 text-canopy dark:text-canopy-bright shrink-0" />
                       <span className="truncate">
-                        <strong className="text-ink">Sowing:</strong> {crop.sowingWindow}
+                        <strong className="text-ink">{language === 'hi' ? 'बुवाई:' : language === 'pa' ? 'ਬਿਜਾਈ:' : 'Sowing:'}</strong> {crop.sowingWindow}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <MapPin weight="duotone" className="w-3.5 h-3.5 text-saffron shrink-0" />
                       <span className="truncate">
-                        <strong className="text-ink">States:</strong> {crop.majorStates.slice(0, 3).join(', ')}
+                        <strong className="text-ink">{language === 'hi' ? 'राज्य:' : language === 'pa' ? 'ਰਾਜ:' : 'States:'}</strong>{' '}
+                        {crop.majorStates
+                          .slice(0, 3)
+                          .map((st) =>
+                            st === 'All-India APMCs'
+                              ? language === 'hi'
+                                ? 'अखिल भारतीय मंडियाँ'
+                                : language === 'pa'
+                                ? 'ਭਾਰਤ ਦੀਆਂ ਸਾਰੀਆਂ ਮੰਡੀਆਂ'
+                                : st
+                              : localizeStateName(st, language)
+                          )
+                          .join(', ')}
                       </span>
                     </div>
                   </div>
@@ -612,10 +686,10 @@ export const CropEncyclopedia: React.FC = () => {
                         {liveStats.minModal === liveStats.maxModal
                           ? `₹${liveStats.maxModal.toLocaleString('en-IN')}`
                           : `₹${liveStats.minModal.toLocaleString('en-IN')}–₹${liveStats.maxModal.toLocaleString('en-IN')}`}
-                        <span className="font-normal text-ink-muted">/{unitShort}</span>
+                        <span className="font-normal text-ink-muted">/{formatPriceUnit(liveStats.unit, language, false)}</span>
                       </span>
-                      <span className="text-[11px] font-mono tnum text-ink-muted shrink-0">
-                        {liveStats.mandiCount} {language === 'hi' ? 'मंडियाँ' : 'APMCs'}
+                      <span className="text-xs font-mono tnum text-ink-muted shrink-0">
+                        {liveStats.mandiCount.toLocaleString('en-IN')} {language === 'hi' ? 'मंडियाँ' : language === 'pa' ? 'ਮੰਡੀਆਂ' : 'APMCs'}
                       </span>
                     </div>
                   )}
@@ -721,12 +795,19 @@ export const CropEncyclopedia: React.FC = () => {
               </div>
 
               <div className="py-3 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <div className="flex items-center gap-1.5 font-semibold text-saffron-text">
                     <Bug weight="duotone" className="w-4 h-4 text-saffron" />
-                    <span>Pest &amp; Disease Advisory</span>
+                    <span>Pest, Disease &amp; Chemical Safety Guidance</span>
                   </div>
                   <p className="text-ink leading-relaxed">{activeCrop.pestsAndDiseases}</p>
+                  <p className="text-xs text-ink-muted rounded-lg bg-surface-subtle border border-line px-2.5 py-2 leading-relaxed">
+                    {language === 'hi'
+                      ? 'सुरक्षा निर्देश: कोई भी कीटनाशक या फफूंदनाशी छिड़काव करने से पहले स्थानीय कृषि विज्ञान केंद्र (KVK) से परामर्श लें, CIB&RC लेबल खुराक पढ़ें और मृदा स्वास्थ्य कार्ड के अनुसार ही उर्वरक डालें।'
+                      : language === 'pa'
+                      ? 'ਸੁਰੱਖਿਆ ਨਿਰਦੇਸ਼: ਕਿਸੇ ਵੀ ਦਵਾਈ ਦਾ ਛਿੜਕਾਅ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ KVK/PAU ਮਾਹਰ ਦੀ ਸਲਾਹ ਲਓ, CIB&RC ਲੇਬਲ ਦੀ ਪਾਲਣਾ ਕਰੋ ਅਤੇ ਮਿੱਟੀ ਪਰਖ ਅਨੁਸਾਰ ਖਾਦ ਪਾਓ।'
+                      : 'Safety Notice: Base NPK doses on a recent Soil Health Card report. Consult your district Krishi Vigyan Kendra (KVK) or SAU agronomist and follow CIB&RC registered product labels before any chemical spray.'}
+                  </p>
                 </div>
 
                 <div className="space-y-1">
@@ -760,11 +841,11 @@ export const CropEncyclopedia: React.FC = () => {
                       <div className="flex items-center gap-1.5 font-semibold text-canopy dark:text-canopy-bright">
                         <TrendUp weight="duotone" className="w-4 h-4" />
                         <span>
-                          {language === 'hi' ? 'सक्रिय एपीएमसी मंडी भाव' : 'Verified APMC Market Rates'}
+                          {language === 'hi' ? 'सक्रिय एपीएमसी मंडी भाव' : language === 'pa' ? 'ਪ੍ਰਮਾਣਿਤ ਏ.ਪੀ.ਐਮ.ਸੀ. ਮੰਡੀ ਭਾਅ' : 'Verified APMC Market Rates'}
                         </span>
                       </div>
                       <span className="font-mono tnum text-ink-muted">
-                        {liveStats.mandiCount} {language === 'hi' ? 'मंडियाँ' : 'Mandis'}
+                        {liveStats.mandiCount.toLocaleString('en-IN')} {language === 'hi' ? 'मंडियाँ' : language === 'pa' ? 'ਮੰਡੀਆਂ' : 'Mandis'}
                       </span>
                     </div>
 
@@ -775,15 +856,15 @@ export const CropEncyclopedia: React.FC = () => {
                             <div className="font-semibold text-ink truncate">
                               {getMandiName(rec.mandiCode, rec.mandiNameEn)}
                             </div>
-                            <div className="text-[11px] text-ink-muted truncate">
-                              {rec.district}, {rec.state} · {rec.variety} · {rec.priceDate}
+                            <div className="text-xs text-ink-muted truncate">
+                              {rec.district}, {localizeStateName(rec.state, language)} · {rec.variety} · {formatFarmerRelativeDate(rec.priceDate, language)}
                             </div>
                           </div>
                           <div className="text-right shrink-0">
                             <div className="font-mono font-bold text-canopy dark:text-canopy-bright tnum">
                               ₹{rec.modalPrice.toLocaleString('en-IN')}
                             </div>
-                            <div className="text-[11px] font-mono text-ink-muted tnum">
+                            <div className="text-xs font-mono text-ink-muted tnum">
                               ₹{rec.minPrice.toLocaleString('en-IN')}–₹{rec.maxPrice.toLocaleString('en-IN')}
                             </div>
                           </div>
@@ -845,6 +926,15 @@ export const CropEncyclopedia: React.FC = () => {
           </div>
         )}
       </Dialog>
+
+      {/* Authoritative Reference & Chemical Safety Notice */}
+      <section className="rounded-2xl border border-line bg-surface-subtle px-4 py-3 text-xs text-ink-muted leading-relaxed">
+        {language === 'hi'
+          ? 'स्रोत एवं सुरक्षा सूचना: कृषि जानकारी ICAR एवं राज्य कृषि विश्वविद्यालयों (SAU) के पैकेज ऑफ प्रैक्टिस पर आधारित है। रासायनिक उर्वरक व दवा का उपयोग मृदा परीक्षण तथा स्थानीय केवीके (KVK) की सलाह के अनुसार करें।'
+          : language === 'pa'
+          ? 'ਸਰੋਤ ਅਤੇ ਸੁਰੱਖਿਆ ਸੂਚਨਾ: ਖੇਤੀ ਜਾਣਕਾਰੀ ICAR ਅਤੇ PAU/SAU ਸਿਫ਼ਾਰਸ਼ਾਂ ਤੇ ਅਧਾਰਤ ਹੈ। ਖਾਦ ਅਤੇ ਕੀਟਨਾਸ਼ਕ ਦੀ ਵਰਤੋਂ ਮਿੱਟੀ ਪਰਖ ਅਤੇ KVK ਸਲਾਹ ਅਨੁਸਾਰ ਕਰੋ।'
+          : 'Reference & Chemical Safety Notice: Agronomic profiles follow public ICAR and State Agricultural University (SAU) Packages of Practices. Verify CIB&RC label precautions, Soil Health Card nutrient status, and local KVK advisories prior to applying inputs.'}
+      </section>
     </div>
   );
 };

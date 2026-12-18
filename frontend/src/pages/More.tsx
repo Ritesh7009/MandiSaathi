@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card } from '@astryxdesign/core/Card';
 import { ClickableCard } from '@astryxdesign/core/ClickableCard';
 import { Banner } from '@astryxdesign/core/Banner';
@@ -13,7 +13,9 @@ import { useWebCmdPage } from '../services/webcmdBridge';
 import { GovernmentSchemes } from './GovernmentSchemes';
 import { ComplaintRegistration } from './ComplaintRegistration';
 import { Settings } from './Settings';
+import { LegalDisclosures } from './LegalDisclosures';
 import { TransitionPanel, GsapStaggerGrid } from '../components/ui/MotionPrimitives';
+import { formatDateTimeIst } from '../utils/format';
 import {
   Bank,
   ClipboardText,
@@ -28,9 +30,10 @@ import {
   Cpu,
   Microphone,
   HardDrives,
+  Scales,
 } from '@phosphor-icons/react';
 
-export type MoreTab = 'schemes' | 'complaints' | 'settings' | 'offline' | 'about';
+export type MoreTab = 'schemes' | 'complaints' | 'settings' | 'offline' | 'about' | 'legal';
 
 interface MoreProps {
   defaultTab?: MoreTab;
@@ -40,6 +43,7 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
   const { language, t } = useLanguage();
   const { isOnline } = useNetwork();
   const showToast = useToast();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const tabParam = searchParams.get('tab') as MoreTab | null;
@@ -99,7 +103,7 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
           '10 भारतीय भाषाओं में सीधे आवाज़ द्वारा मंडी भाव पूछताछ, कृषि सलाह और ऑडियो उत्तर।',
         aboutDataTitle: 'डेटा सत्यता व पारदर्शिता',
         aboutDataDesc:
-          'प्रत्येक भाव रिकॉर्ड एगमार्कनेट (OFFICIAL_INGESTION) या आधारभूत संदर्भ (SEEDED_BASELINE) के रूप में स्पष्ट टैग के साथ प्रदर्शित किया जाता है।',
+          'प्रत्येक भाव रिकॉर्ड एगमार्कनेट (OFFICIAL_INGESTION), प्रमाणित ऐतिहासिक (HISTORICAL_VERIFIED) या डेमो संदर्भ (DEMO_REFERENCE — गणना से बाहर) के रूप में स्पष्ट टैग के साथ प्रदर्शित किया जाता है।',
         aboutSecurityTitle: 'सुरक्षा व गोपनीयता मानक',
         aboutSecurityDesc:
           'एगमार्कनेट APMC कैटलॉग, SHA-256 हैश्ड शिकायत ट्रैकिंग टोकन (X-Tracking-Token), और प्रॉक्सी-सत्यापित दर सीमा सुरक्षा।',
@@ -129,7 +133,7 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
           '10 ਭਾਰਤੀ ਭਾਸ਼ਾਵਾਂ ਵਿੱਚ ਬੋਲ ਕੇ ਮੰਡੀ ਭਾਅ ਪੁੱਛਗਿੱਛ, ਖੇਤੀ ਸਲਾਹ ਅਤੇ ਆਡੀਓ ਜਵਾਬ।',
         aboutDataTitle: 'ਡੇਟਾ ਸਚਾਈ ਅਤੇ ਪਾਰਦਰਸ਼ਤਾ',
         aboutDataDesc:
-          'ਹਰ ਭਾਅ ਰਿਕਾਰਡ OFFICIAL_INGESTION (Agmarknet) ਜਾਂ SEEDED_BASELINE ਵਜੋਂ ਸਪਸ਼ਟ ਟੈਗ ਕੀਤਾ ਜਾਂਦਾ ਹੈ।',
+          'ਹਰ ਭਾਅ ਰਿਕਾਰਡ OFFICIAL_INGESTION, HISTORICAL_VERIFIED, ਜਾਂ DEMO_REFERENCE (ਤੁਲਨਾ ਤੋਂ ਬਾਹਰ) ਵਜੋਂ ਸਪਸ਼ਟ ਟੈਗ ਕੀਤਾ ਜਾਂਦਾ ਹੈ।',
         aboutSecurityTitle: 'ਸੁਰੱਖਿਆ ਅਤੇ ਗੋਪਨੀਯਤਾ ਮਾਪਦੰਡ',
         aboutSecurityDesc:
           'Agmarknet APMC ਕੈਟਾਲਾਗ, SHA-256 ਹੈਸ਼ਡ ਸ਼ਿਕਾਇਤ ਟਰੈਕਿੰਗ ਟੋਕਨ (X-Tracking-Token) ਅਤੇ ਪ੍ਰੌਕਸੀ-ਪ੍ਰਮਾਣਿਤ ਦਰ ਸੀਮਾ।',
@@ -228,6 +232,23 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
       subtitle: t('moreAboutSubtitle'),
       icon: ShieldCheck,
     },
+    {
+      id: 'legal',
+      title:
+        language === 'hi'
+          ? 'गोपनीयता, नियम एवं डेटा प्रकटीकरण'
+          : language === 'pa'
+          ? 'ਗੋਪਨੀਯਤਾ, ਨਿਯਮ ਅਤੇ ਡੇਟਾ ਖੁਲਾਸਾ'
+          : 'Privacy, Terms & Disclosures',
+      badge: language === 'hi' ? 'नीति एवं नियम' : language === 'pa' ? 'ਨੀਤੀ ਅਤੇ ਨਿਯਮ' : 'Governance',
+      subtitle:
+        language === 'hi'
+          ? 'डेटा स्रोत विवरण, रसायन व भाव अस्वीकरण, एवं शिकायत रिकॉर्ड नीति'
+          : language === 'pa'
+          ? 'ਡੇਟਾ ਸਰੋਤ ਵੇਰਵੇ, ਕੀਮਤ ਤੇ ਦਵਾਈ ਖੁਲਾਸਾ, ਅਤੇ ਸ਼ਿਕਾਇਤ ਰਿਕਾਰਡ ਨੀਤੀ'
+          : 'Data attribution, chemical & pricing disclaimers, grievance retention & deletion policy',
+      icon: Scales,
+    },
   ];
 
   const isSubPageHandled = activeTab === 'schemes' || activeTab === 'complaints' || activeTab === 'settings';
@@ -301,6 +322,7 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
             {activeTab === 'schemes' && <GovernmentSchemes />}
             {activeTab === 'complaints' && <ComplaintRegistration />}
             {activeTab === 'settings' && <Settings />}
+            {activeTab === 'legal' && <LegalDisclosures />}
 
             {activeTab === 'offline' && (
               <div className="space-y-6">
@@ -349,16 +371,16 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
                       </div>
 
                       <div className="space-y-1">
-                        <span className="text-[11px] font-mono uppercase tracking-wider text-ink-muted block">
+                        <span className="text-xs font-medium text-ink-muted block">
                           {copy.offlineLastSyncLabel}
                         </span>
                         <span className="font-mono text-xs font-medium text-ink block">
                           {lastSyncedAt
-                            ? new Date(lastSyncedAt).toLocaleString()
+                            ? formatDateTimeIst(lastSyncedAt, language)
                             : copy.offlineNeverSynced}
                         </span>
                         {cachedCount > 0 && (
-                          <span className="text-[10px] text-ink-muted block">
+                          <span className="text-xs text-ink-muted block">
                             {isCacheStale ? copy.offlineStaleLabel : copy.offlineFreshLabel}
                           </span>
                         )}
@@ -451,6 +473,37 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
             <section className="space-y-3">
               <Divider label={copy.farmerServicesHeading} />
 
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => navigate('/compare')}
+                  className="min-h-[44px] rounded-xl border border-line bg-surface hover:border-canopy/50 px-3 py-2 text-xs font-semibold text-ink cursor-pointer"
+                >
+                  {t('navCompare')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/crops')}
+                  className="min-h-[44px] rounded-xl border border-line bg-surface hover:border-canopy/50 px-3 py-2 text-xs font-semibold text-ink cursor-pointer"
+                >
+                  {language === 'hi' ? 'फसल ज्ञान' : language === 'pa' ? 'ਫ਼ਸਲ ਗਿਆਨ' : 'Crops'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/service')}
+                  className="min-h-[44px] rounded-xl border border-line bg-surface hover:border-canopy/50 px-3 py-2 text-xs font-semibold text-ink cursor-pointer"
+                >
+                  {language === 'hi' ? 'नागरिक सेवा' : language === 'pa' ? 'ਨਾਗਰਿਕ ਸੇਵਾ' : 'Service Navigator'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/cases')}
+                  className="min-h-[44px] rounded-xl border border-line bg-surface hover:border-canopy/50 px-3 py-2 text-xs font-semibold text-ink cursor-pointer"
+                >
+                  {language === 'hi' ? 'मेरे मामले' : language === 'pa' ? 'ਮੇਰੇ ਕੇਸ' : 'My Cases'}
+                </button>
+              </div>
+
               <GsapStaggerGrid depKey="primary-services" className="space-y-3">
                 {primaryServices.map((sec) => {
                   const Icon = sec.icon;
@@ -459,13 +512,13 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
                       key={sec.id}
                       data-testid={`more-card-${sec.id}`}
                       label={`${sec.title}: ${sec.subtitle}`}
-                      padding={5}
+                      padding={4}
                       onClick={() => setTab(sec.id)}
                       className="gs-stagger-item bg-surface"
                     >
                       <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-start gap-3.5 min-w-0">
-                          <div className="w-11 h-11 rounded-xl bg-canopy-soft flex items-center justify-center shrink-0 text-canopy dark:text-canopy-bright">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-xl bg-canopy-soft flex items-center justify-center shrink-0 text-canopy dark:text-canopy-bright">
                             <Icon weight="duotone" className="w-5 h-5" />
                           </div>
                           <div className="space-y-0.5 min-w-0">
@@ -484,10 +537,10 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
             </section>
 
             {/* System & Diagnostics */}
-            <section className="space-y-3">
+            <section className="space-y-2.5">
               <Divider label={copy.systemSectionHeading} />
 
-              <GsapStaggerGrid depKey="system-services" className="space-y-3">
+              <GsapStaggerGrid depKey="system-services" className="space-y-2.5">
                 {systemServices.map((sec) => {
                   const Icon = sec.icon;
                   return (
@@ -495,13 +548,13 @@ export const More: React.FC<MoreProps> = ({ defaultTab }) => {
                       key={sec.id}
                       data-testid={`more-card-${sec.id}`}
                       label={`${sec.title}: ${sec.subtitle}`}
-                      padding={5}
+                      padding={4}
                       onClick={() => setTab(sec.id)}
                       className="gs-stagger-item bg-surface"
                     >
                       <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-start gap-3.5 min-w-0">
-                          <div className="w-11 h-11 rounded-xl bg-surface-subtle flex items-center justify-center shrink-0 text-ink-muted">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-xl bg-surface-subtle flex items-center justify-center shrink-0 text-ink-muted">
                             <Icon weight="duotone" className="w-5 h-5" />
                           </div>
                           <div className="space-y-0.5 min-w-0">

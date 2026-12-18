@@ -10,6 +10,8 @@ import { useLanguage, ALL_RECOGNIZED_LANGUAGES, type Language } from '../context
 import { useTheme } from '../context/ThemeContext';
 import { useNetwork } from '../context/NetworkContext';
 import { api } from '../services/apiClient';
+import { auth, isFirebaseAuthConfigured, signInWithGoogle, logOut } from '../lib/firebase';
+import type { User as FirebaseUser } from 'firebase/auth';
 import { useWebCmdPage } from '../services/webcmdBridge';
 import { getCachedPrices, clearOfflineCache } from '../services/offlineStorage';
 import {
@@ -26,6 +28,8 @@ import {
   ShieldCheck,
   WifiHigh,
   WifiSlash,
+  UserCircle,
+  SignOut,
 } from '@phosphor-icons/react';
 
 export const Settings: React.FC = () => {
@@ -36,11 +40,28 @@ export const Settings: React.FC = () => {
 
   const [langSearch, setLangSearch] = useState<string>('');
   const [cachedCount, setCachedCount] = useState<number>(0);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(() => auth?.currentUser ?? null);
+  const [authBusy, setAuthBusy] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!auth) return;
+    const unsub = auth.onAuthStateChanged((user: FirebaseUser | null) => {
+      setFirebaseUser(user);
+    });
+    return () => unsub();
+  }, []);
 
   const { data: health } = useQuery({
     queryKey: ['systemHealthSettings'],
     queryFn: () => api.checkHealth(),
     staleTime: 60000,
+    enabled: isOnline,
+  });
+
+  const { data: languageSupportMap } = useQuery({
+    queryKey: ['languageSupportSettings'],
+    queryFn: () => api.getLanguageSupport(),
+    staleTime: 300000,
     enabled: isOnline,
   });
 
@@ -76,6 +97,34 @@ export const Settings: React.FC = () => {
     }
   };
 
+  const handleSignIn = async () => {
+    setAuthBusy(true);
+    try {
+      const cred = await signInWithGoogle();
+      if (isOnline && cred.user) {
+        await api.syncAuthSession(language, cred.user.displayName || undefined);
+      }
+      showToast({ body: 'Signed in & synced watchlist profile.', type: 'info' });
+    } catch (err) {
+      showToast({
+        body: err instanceof Error ? err.message : 'Sign-in cancelled or unavailable.',
+        type: 'info',
+      });
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setAuthBusy(true);
+    try {
+      await logOut();
+      showToast({ body: 'Signed out cleanly.', type: 'info' });
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
   const copy = useMemo(() => {
     if (language === 'hi') {
       return {
@@ -87,7 +136,7 @@ export const Settings: React.FC = () => {
         themeLightDesc: 'धूप में उच्च कंट्रास्ट और उजला कृषि इंटरफ़ेस',
         themeDarkTitle: 'ऑब्सीडियन ऑब्ज़र्वेटरी (Dark)',
         themeDarkDesc: 'कम रोशनी में आंखों के लिए आरामदायक गहरा मोड',
-        voiceEngineTitle: 'ज्ञानि एआई वाक् संश्लेषण (TTS)',
+        voiceEngineTitle: 'ज्ञानी एआई वाक् संश्लेषण (TTS)',
         voiceEngineDesc: 'चयनित भाषा के अनुसार सर्वर से प्राकृतिक आवाज़ में भाव रिपोर्ट।',
         offlineStorageTitle: 'ऑफ़लाइन डेटा और IndexedDB कैशे',
         offlineRecordsSaved: 'स्थानीय रूप से सहेजे गए रिकॉर्ड',
@@ -309,6 +358,9 @@ export const Settings: React.FC = () => {
                   {t('languageSectionTitle')}
                 </h2>
                 <p className="text-xs text-ink-muted mt-0.5 leading-relaxed">{t('languageDesc')}</p>
+                <p className="text-[11px] text-ink-muted mt-1">
+                  Support disclosure: Hindi, Punjabi, and English have complete UI &amp; voice localization. Marathi, Gujarati, Bengali, Telugu, Tamil, Kannada, and Malayalam provide core navigation + Cloud STT with English fallback for secondary technical labels.
+                </p>
               </div>
             </div>
 
@@ -338,6 +390,9 @@ export const Settings: React.FC = () => {
           >
             {filteredLanguages.map((item) => {
               const active = language === item.code;
+              const supportInfo = languageSupportMap?.[item.code];
+              const isFullCoverage =
+                supportInfo?.uiCoverage === 'COMPLETE' || ['hi', 'pa', 'en'].includes(item.code);
               return (
                 <button
                   key={item.code}
@@ -372,12 +427,68 @@ export const Settings: React.FC = () => {
                   <p className="text-xs font-medium text-canopy dark:text-canopy-bright">
                     {item.greeting}
                   </p>
-                  <p className="text-[11px] text-ink-muted truncate">
-                    {item.name} · {item.script} · {item.region}
-                  </p>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+                    <span className="truncate">
+                      {item.name} · {item.script}
+                    </span>
+                    <span
+                      className={`font-mono shrink-0 ${
+                        isFullCoverage ? 'text-canopy dark:text-canopy-bright' : 'text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      {isFullCoverage ? 'Complete' : 'Core + STT'}
+                    </span>
+                  </div>
                 </button>
               );
             })}
+          </div>
+        </div>
+      </Card>
+
+      {/* Optional Account & Cross-Device Watchlist Sync */}
+      <Card padding={5} className="bg-surface">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-xl bg-canopy-soft text-canopy dark:text-canopy-bright shrink-0">
+              <UserCircle weight="duotone" className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-display font-semibold text-base text-ink">
+                {language === 'hi'
+                  ? 'वॉचलिस्ट सिंक खाता (वैकल्पिक)'
+                  : language === 'pa'
+                  ? 'ਵਾਚਲਿਸਟ ਸਿੰਕ ਖਾਤਾ (ਵਿਕਲਪਿਕ)'
+                  : 'Account & Watchlist Sync (Optional)'}
+              </h2>
+              <p className="text-xs text-ink-muted mt-0.5 leading-relaxed">
+                {firebaseUser
+                  ? `Signed in as ${firebaseUser.displayName || firebaseUser.email}. Your saved crops and preferred mandis sync via PostgreSQL.`
+                  : 'Browse mandis without login, or sign in with Google (Firebase Auth) to sync saved crops and alert rules across devices.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="shrink-0">
+            {firebaseUser ? (
+              <Button
+                label="Sign Out"
+                variant="secondary"
+                size="md"
+                isLoading={authBusy}
+                icon={<SignOut weight="bold" className="w-4 h-4" />}
+                onClick={handleSignOut}
+              />
+            ) : (
+              <Button
+                label={isFirebaseAuthConfigured ? 'Sign In with Google' : 'Sign-In Unavailable'}
+                variant="primary"
+                size="md"
+                isDisabled={!isFirebaseAuthConfigured}
+                isLoading={authBusy}
+                onClick={handleSignIn}
+              />
+            )}
           </div>
         </div>
       </Card>

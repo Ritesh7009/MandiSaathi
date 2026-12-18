@@ -34,6 +34,7 @@ export interface IndianCropProfile {
   pestsAndDiseases: string;
   storageMoisture: string;
   marketNote: string;
+  hasCompleteAgronomy?: boolean;
 }
 
 export const CROP_CATEGORIES: CropCategory[] = [
@@ -1191,4 +1192,163 @@ export const INDIAN_CROPS: IndianCropProfile[] = [
     marketNote: 'Nashik (Pimpalgaon) & Sangli lead India’s fresh table grape exports and raisin (kishmish) trade.',
   },
 ];
+
+const CROP_PHOTO_ASSETS: Record<string, string> = {
+  wheat: '/images/crops/wheat.jpg',
+  paddy: '/images/crops/paddy.jpg',
+  rice: '/images/crops/paddy.jpg',
+  cumin: '/images/crops/cumin.jpg',
+  mustard: '/images/crops/mustard.jpg',
+  onion: '/images/crops/onion.jpg',
+  cotton: '/images/crops/cotton.jpg',
+};
+
+const CROP_ID_ALIASES: Record<string, string> = {
+  rice: 'paddy',
+  dhan: 'paddy',
+  gehun: 'wheat',
+  jeera: 'cumin',
+  corn: 'maize',
+  makka: 'maize',
+  sarso: 'mustard',
+  sarson: 'mustard',
+  pyaj: 'onion',
+  kapas: 'cotton',
+  narma: 'cotton',
+};
+
+export function resolveCropPhotoUrl(cropId?: string, commodityCode?: string): string | null {
+  const candidates = [
+    cropId?.trim().toLowerCase(),
+    commodityCode?.trim().toLowerCase(),
+  ].filter(Boolean) as string[];
+
+  for (const key of candidates) {
+    const mapped = CROP_ID_ALIASES[key] || key;
+    if (CROP_PHOTO_ASSETS[mapped]) {
+      return CROP_PHOTO_ASSETS[mapped];
+    }
+  }
+  return null;
+}
+
+export function findCropProfile(
+  cropIdOrCode: string,
+  profiles: IndianCropProfile[] = INDIAN_CROPS,
+): IndianCropProfile | null {
+  const raw = cropIdOrCode.trim().toLowerCase();
+  if (!raw) return null;
+  const resolved = CROP_ID_ALIASES[raw] || raw;
+  return (
+    profiles.find(
+      (c) =>
+        c.id.toLowerCase() === resolved ||
+        c.id.toLowerCase() === raw ||
+        c.commodityCode?.toLowerCase() === resolved ||
+        c.commodityCode?.toLowerCase() === raw,
+    ) || null
+  );
+}
+
+export interface CropMarketStats<
+  TRecord extends { state?: string; mandiNameEn?: string; variety?: string } = {
+    state?: string;
+    mandiNameEn?: string;
+    variety?: string;
+  },
+> {
+  minModal: number;
+  maxModal: number;
+  mandiCount: number;
+  unit: string;
+  records: TRecord[];
+}
+
+function inferCropCategory(name: string): CropCategory {
+  const n = name.toLowerCase();
+  if (/(coffee|tea|arecanut|betel|banana|papaya|mango|apple|orange|grape|pomegranate|guava|pineapple|lemon|lime|sapota|watermelon|muskmelon|jackfruit|coconut|litchi)/.test(n)) {
+    return 'Fruits & Plantation';
+  }
+  if (/(spice|chilli|cumin|turmeric|coriander|garlic|ginger|pepper|cardamom|clove|nutmeg|fenugreek|ajwain|fennel|tamarind)/.test(n)) {
+    return 'Spices';
+  }
+  if (/(gram|pea|bean|lentil|dal|moong|urad|tur|arhar|masur|cowpea|rajma)/.test(n)) {
+    return 'Pulses';
+  }
+  if (/(mustard|groundnut|soybean|sesame|sunflower|castor|linseed|niger|safflower|oil)/.test(n)) {
+    return 'Oilseeds';
+  }
+  if (/(millet|ragi|bajra|jowar|kodo|foxtail)/.test(n)) {
+    return 'Millets';
+  }
+  if (/(cotton|jute|sugarcane|guar|tobacco)/.test(n)) {
+    return 'Cash & Fibre';
+  }
+  if (/(wheat|paddy|rice|maize|barley|oats|corn)/.test(n)) {
+    return 'Cereals';
+  }
+  return 'Vegetables';
+}
+
+export function buildCropCatalog(
+  commodities: Array<{ code: string; nameEn: string; nameHi?: string | null; namePa?: string | null }>,
+  marketByCommodity: Map<string, CropMarketStats>,
+): IndianCropProfile[] {
+  const representedCodes = new Set(
+    INDIAN_CROPS.map((c) => c.commodityCode?.toUpperCase()).filter(Boolean) as string[],
+  );
+  const representedNames = new Set(INDIAN_CROPS.map((c) => c.nameEn.trim().toLowerCase()));
+
+  const dynamicCrops: IndianCropProfile[] = [];
+  for (const comm of commodities) {
+    const code = comm.code.toUpperCase();
+    const nameLower = comm.nameEn.trim().toLowerCase();
+    if (representedCodes.has(code) || representedNames.has(nameLower)) {
+      continue;
+    }
+    const stats = marketByCommodity.get(code);
+    const states = stats
+      ? Array.from(new Set(stats.records.map((r) => r.state).filter((s): s is string => Boolean(s))))
+      : [];
+    const keyMandis = stats
+      ? Array.from(new Set(stats.records.map((r) => r.mandiNameEn).filter((m): m is string => Boolean(m)))).slice(0, 6)
+      : [];
+    const varieties = stats
+      ? Array.from(new Set(stats.records.map((r) => r.variety).filter((v): v is string => Boolean(v)))).slice(0, 6)
+      : [];
+    const category = inferCropCategory(comm.nameEn);
+
+    dynamicCrops.push({
+      id: code.toLowerCase(),
+      commodityCode: code,
+      nameEn: comm.nameEn,
+      nameHi: comm.nameHi || comm.nameEn,
+      namePa: comm.namePa || comm.nameEn,
+      scientificName: '',
+      category,
+      season: category === 'Fruits & Plantation' ? 'Perennial' : 'Kharif',
+      durationDays: '',
+      sowingWindow: '',
+      harvestWindow: '',
+      majorStates: states,
+      keyMandis,
+      varieties,
+      seedRate: '',
+      soil: '',
+      phRange: '',
+      tempRange: '',
+      irrigation: '',
+      fertilizerNPK: '',
+      pestsAndDiseases: '',
+      storageMoisture: '',
+      marketNote: stats?.mandiCount
+        ? `Reported across ${stats.mandiCount} mandi yard${stats.mandiCount === 1 ? '' : 's'}.`
+        : 'Listed in mandi commodity directory; detailed crop cultivation guide not yet available.',
+      hasCompleteAgronomy: false,
+    });
+  }
+
+  return [...INDIAN_CROPS, ...dynamicCrops];
+}
+
 

@@ -93,9 +93,7 @@ export async function savePriceRecords(records: PriceRecord[]): Promise<void> {
   const validRecords = records.filter(
     (r) =>
       r.verified &&
-      (r.provenanceType === 'OFFICIAL_INGESTION' ||
-        r.provenanceType === 'HISTORICAL_VERIFIED' ||
-        r.provenanceType === 'SEEDED_BASELINE')
+      (r.provenanceType === 'OFFICIAL_INGESTION' || r.provenanceType === 'HISTORICAL_VERIFIED')
   );
   if (validRecords.length === 0) return;
 
@@ -153,9 +151,7 @@ export async function getCachedPrices(
         let filtered = allRecords.filter(
           (r) =>
             r.verified &&
-            (r.provenanceType === 'OFFICIAL_INGESTION' ||
-              r.provenanceType === 'HISTORICAL_VERIFIED' ||
-              r.provenanceType === 'SEEDED_BASELINE')
+            (r.provenanceType === 'OFFICIAL_INGESTION' || r.provenanceType === 'HISTORICAL_VERIFIED')
         );
         if (commodityCode) {
           filtered = filtered.filter((r) => r.commodityCode.toUpperCase() === commodityCode.toUpperCase());

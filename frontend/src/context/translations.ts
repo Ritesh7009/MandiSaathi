@@ -1,4 +1,5 @@
 import { Language } from '../types';
+import { sanitizeCommoditySpelling } from '../utils/format';
 
 export const translations: Record<Language, Record<string, string>> = {
   en: {
@@ -175,6 +176,7 @@ export const translations: Record<Language, Record<string, string>> = {
     quickStatsMandis: 'Monitored Mandis',
     quickStatsSchemes: 'Verified Schemes',
     recentQueriesTitle: 'Recent Voice Queries',
+    popularQueriesTitle: 'Popular Questions',
     regionalDialects: 'Regional Dialects & Display',
     registerGrievance: 'Register Grievance',
     registeredComplaintsTitle: 'Your Recorded Issues',
@@ -315,7 +317,7 @@ export const translations: Record<Language, Record<string, string>> = {
     gnaniDemoBadge: 'एगमार्कनेट सत्यापित',
     gnaniNoticeText: 'मंडी साथी सीधे वाक् पहचान और एगमार्कनेट बंद नीलामी रिकॉर्ड का उपयोग करता है। सभी भाव प्रामाणिक एवं सत्यापित हैं।',
     gnaniNoticeTitle: 'बोलकर खोज व डेटा सत्यता',
-    gnaniVoicePowered: 'ज्ञानि एआई वॉयस समर्थित (10 भाषाएं)',
+    gnaniVoicePowered: 'ज्ञानी एआई वॉयस समर्थित (10 भाषाएं)',
     greetingAfternoon: 'नमस्ते, किसान साथी',
     greetingEvening: 'शुभ संध्या, किसान साथी',
     greetingMorning: 'राम राम, किसान साथी',
@@ -353,7 +355,7 @@ export const translations: Record<Language, Record<string, string>> = {
     minPrice: 'न्यूनतम भाव',
     modalPrice: 'मॉडल भाव',
     moreAboutBadge: 'पारदर्शी प्रणाली',
-    moreAboutSubtitle: 'प्रणाली संरचना, डेटा सत्यता एवं ज्ञानि एआई एकीकरण',
+    moreAboutSubtitle: 'प्रणाली संरचना, डेटा सत्यता एवं ज्ञानी एआई एकीकरण',
     moreAboutTitle: 'मंडी साथी के बारे में',
     moreArchitectureBadge: 'प्लेटफॉर्म विवरण',
     moreArchitectureSubtitle: 'क्लाइंट-फर्स्ट पीडब्ल्यूए, ऑफलाइन सपोर्ट और कृषि मंत्रालय अनुरूपता',
@@ -406,6 +408,7 @@ export const translations: Record<Language, Record<string, string>> = {
     quickStatsMandis: 'निगरानीकृत मंडियां',
     quickStatsSchemes: 'प्रमुख योजनाएं',
     recentQueriesTitle: 'हाल के वॉयस प्रश्न',
+    popularQueriesTitle: 'लोकप्रिय प्रश्न',
     regionalDialects: 'क्षेत्रीय बोलियां एवं डिस्प्ले',
     registerGrievance: 'शिकायत दर्ज करें',
     registeredComplaintsTitle: 'आपकी दर्ज समस्याएं',
@@ -637,6 +640,7 @@ export const translations: Record<Language, Record<string, string>> = {
     quickStatsMandis: 'ਸਰਗਰਮ ਮੰਡੀਆਂ',
     quickStatsSchemes: 'ਸਰਕਾਰੀ ਸਕੀਮਾਂ',
     recentQueriesTitle: 'ਪਿਛਲੇ ਸਵਾਲ',
+    popularQueriesTitle: 'ਪ੍ਰਸਿੱਧ ਸਵਾਲ',
     regionalDialects: 'ਖੇਤਰੀ ਬੋਲੀਆਂ ਅਤੇ ਡਿਸਪਲੇ',
     registerGrievance: 'ਸ਼ਿਕਾਇਤ ਦਰਜ ਕਰੋ',
     registeredComplaintsTitle: 'ਤੁਹਾਡੀਆਂ ਦਰਜ ਸਮੱਸਿਆਵਾਂ',
@@ -705,7 +709,7 @@ export const translations: Record<Language, Record<string, string>> = {
     appTitle: 'मंडी साथी',
     arrivals: 'एकूण आवक',
     audioSourceBrowser: 'स्थानिक आवाज',
-    audioSourceGnani: 'ज्ञानि उच्चारित आवाज',
+    audioSourceGnani: 'ज्ञानी उच्चारित आवाज',
     audioSourceSandbox: 'मानक आवाज',
     backToEditBtn: 'बदल करा',
     benchmarkSubtitle: 'राज्य कृषी पणन मंडळांकडून प्रमाणित अधिकृत लिलाव दर.',
@@ -764,9 +768,9 @@ export const translations: Record<Language, Record<string, string>> = {
     fontSizeTitle: 'अक्षरांचा आकार (Font Size)',
     footerNotice: 'मंडी साथी · भारतीय शेतकऱ्यांसाठी समर्पित प्रमाणित कृषी बाजार मंच.',
     gnaniDemoBadge: 'सक्रिय व्हॉइस मोड',
-    gnaniNoticeText: 'ज्ञानि प्रिस्मा व टिंब्रे मॉडेलद्वारे थेट मराठी आवाज ओळख व उच्चार.',
-    gnaniNoticeTitle: 'ज्ञानि AI व्हॉइस इंजिन',
-    gnaniVoicePowered: 'ज्ञानि AI व्हॉइस समर्थित (१० भाषा)',
+    gnaniNoticeText: 'ज्ञानी प्रिस्मा व टिंब्रे मॉडेलद्वारे थेट मराठी आवाज ओळख व उच्चार.',
+    gnaniNoticeTitle: 'ज्ञानी AI व्हॉइस इंजिन',
+    gnaniVoicePowered: 'ज्ञानी AI व्हॉइस समर्थित (१० भाषा)',
     greetingAfternoon: 'नमस्कार, शेतकरी मित्र',
     greetingEvening: 'शुभ संध्याकाळ, शेतकरी मित्र',
     greetingMorning: 'राम राम, शेतकरी मित्र',
@@ -804,7 +808,7 @@ export const translations: Record<Language, Record<string, string>> = {
     minPrice: 'किमान भाव',
     modalPrice: 'मॉडेल भाव',
     moreAboutBadge: 'पारदर्शक मंच',
-    moreAboutSubtitle: 'तंत्रज्ञान रचना, डेटा सत्यता आणि ज्ञानि AI एकत्रीकरण',
+    moreAboutSubtitle: 'तंत्रज्ञान रचना, डेटा सत्यता आणि ज्ञानी AI एकत्रीकरण',
     moreAboutTitle: 'मंडी साथी बद्दल',
     moreArchitectureBadge: 'प्लॅटफॉर्म तपशील',
     moreArchitectureSubtitle: 'क्लायंट-फर्स्ट PWA आणि शासकीय ॲगमार्कनेट सुसंगतता',
@@ -855,6 +859,7 @@ export const translations: Record<Language, Record<string, string>> = {
     quickStatsMandis: 'सक्रिय बाजार समित्या',
     quickStatsSchemes: 'प्रमुख योजना',
     recentQueriesTitle: 'अलीकडील आवाज प्रश्न',
+    popularQueriesTitle: 'लोकप्रिय प्रश्न',
     regionalDialects: 'प्रादेशिक भाषा आणि डिस्प्ले',
     registerGrievance: 'तक्रार नोंदवा',
     registeredComplaintsTitle: 'नोंदवलेल्या तक्रारी',
@@ -1073,6 +1078,7 @@ export const translations: Record<Language, Record<string, string>> = {
     quickStatsMandis: 'સક્રિય માર્કેટ યાર્ડ',
     quickStatsSchemes: 'સરકારી યોજનાઓ',
     recentQueriesTitle: 'તાજેતરના પ્રશ્નો',
+    popularQueriesTitle: 'લોકપ્રિય પ્રશ્નો',
     regionalDialects: 'પ્રાદેશિક ભાષાઓ અને ડિસ્પ્લે',
     registerGrievance: 'ફરિયાદ નોંધાવો',
     registeredComplaintsTitle: 'નોંધાયેલી ફરિયાદો',
@@ -1291,6 +1297,7 @@ export const translations: Record<Language, Record<string, string>> = {
     quickStatsMandis: 'সক্রিয় মান্ডি',
     quickStatsSchemes: 'প্রধান প্রকল্প',
     recentQueriesTitle: 'সাম্প্রতিক প্রশ্নাবলী',
+    popularQueriesTitle: 'জনপ্রিয় প্রশ্ন',
     regionalDialects: 'আঞ্চলিক ভাষা ও ডিসপ্লে',
     registerGrievance: 'অভিযোগ নথিভুক্ত করুন',
     registeredComplaintsTitle: 'নথিভুক্ত অভিযোগসমূহ',
@@ -1509,6 +1516,7 @@ export const translations: Record<Language, Record<string, string>> = {
     quickStatsMandis: 'సక్రియ మండీలు',
     quickStatsSchemes: 'రైతు పథకాలు',
     recentQueriesTitle: 'ఇటీవలి ప్రశ్నలు',
+    popularQueriesTitle: 'ప్రజాదరణ పొందిన ప్రశ్నలు',
     regionalDialects: 'ప్రాంతీయ భాషలు & డిస్‌ప్లే',
     registerGrievance: 'ఫిర్యాదు నమోదు చేయండి',
     registeredComplaintsTitle: 'నమోదైన ఫిర్యాదులు',
@@ -1727,6 +1735,7 @@ export const translations: Record<Language, Record<string, string>> = {
     quickStatsMandis: 'செயலில் உள்ள சந்தைகள்',
     quickStatsSchemes: 'முக்கிய திட்டங்கள்',
     recentQueriesTitle: 'சமீபத்திய கேள்விகள்',
+    popularQueriesTitle: 'பிரபலமான கேள்விகள்',
     regionalDialects: 'பிராந்திய மொழிகள் & காட்சி',
     registerGrievance: 'புகார் பதிவு செய்க',
     registeredComplaintsTitle: 'பதிவு செய்யப்பட்ட புகார்கள்',
@@ -1945,6 +1954,7 @@ export const translations: Record<Language, Record<string, string>> = {
     quickStatsMandis: 'ಸಕ್ರಿಯ ಮಾರುಕಟ್ಟೆಗಳು',
     quickStatsSchemes: 'ರೈತ ಯೋಜನೆಗಳು',
     recentQueriesTitle: 'ಇತ್ತೀಚಿನ ಪ್ರಶ್ನೆಗಳು',
+    popularQueriesTitle: 'ಜನಪ್ರಿಯ ಪ್ರಶ್ನೆಗಳು',
     regionalDialects: 'ಪ್ರಾದೇಶಿಕ ಭಾಷೆಗಳು & ಡಿಸ್ಪ್ಲೇ',
     registerGrievance: 'ದೂರು ನೋಂದಾಯಿಸಿ',
     registeredComplaintsTitle: 'ನೋಂದಾಯಿತ ದೂರುಗಳು',
@@ -2163,6 +2173,7 @@ export const translations: Record<Language, Record<string, string>> = {
     quickStatsMandis: 'സജീവ വിപണികൾ',
     quickStatsSchemes: 'കർഷക പദ്ധതികൾ',
     recentQueriesTitle: 'സമീപകാല ചോദ്യങ്ങൾ',
+    popularQueriesTitle: 'പ്രശസ്തമായ ചോദ്യങ്ങൾ',
     regionalDialects: 'പ്രാദേശിക ഭാഷകളും ഡിസ്‌പ്ലേയും',
     registerGrievance: 'പരാതി രജിസ്റ്റർ ചെയ്യുക',
     registeredComplaintsTitle: 'രേഖപ്പെടുത്തിയ പരാതികൾ',
@@ -2462,7 +2473,37 @@ export const COMMODITY_LOCALIZATIONS: Record<string, Partial<Record<Language, st
   "COCONUT": {
     en: 'Coconut (Nariyal)', hi: 'नारियल', pa: 'ਨਾਰੀਅਲ', mr: 'नारळ', gu: 'નાળિયેર',
     bn: 'নারকেল', te: 'కొబ్బరికాయ', ta: 'தேங்காய்', kn: 'ತೆಂಗಿನಕಾಯಿ', ml: 'തേങ്ങ',
-  }
+  },
+  "OATS": { en: 'Oats (Jai)', hi: 'जई', pa: 'ਜਵੀ', mr: 'ओट्स', gu: 'ઓટ્સ' },
+  "FOXTAIL_MILLET": { en: 'Foxtail Millet (Kangni)', hi: 'कंगनी', pa: 'ਕੰਗਣੀ', mr: 'राळा', gu: 'કાંગ' },
+  "KODO_MILLET": { en: 'Kodo Millet (Kodon)', hi: 'कोदो', pa: 'ਕੋਦੋ', mr: 'कोद्रा', gu: 'કોદરી' },
+  "FENUGREEK": { en: 'Fenugreek (Methi)', hi: 'मेथी दाना', pa: 'ਮੇਥੀ', mr: 'मेथी', gu: 'મેથી' },
+  "GRAPES": { en: 'Grapes (Angoor)', hi: 'अंगूर', pa: 'ਅੰਗੂਰ', mr: 'द्राक्षे', gu: 'દ્રાક્ષ' },
+  "ASHGOURD": { en: 'Ash Gourd (Petha)', hi: 'पेठा (कुम्हड़ा)', pa: 'ਪੇਠਾ', mr: 'कोहळा', gu: 'કોળું (પેઠા)' },
+  "COWPEA_VEG": { en: 'Cowpea (Lobia)', hi: 'लोबिया (चौला)', pa: 'ਲੋਬੀਆ', mr: 'चवळी', gu: 'ચોળા' },
+  "LITTLE_GOURD_KUNDRU": { en: 'Little Gourd (Kundru)', hi: 'कुंदरू', pa: 'ਕੁੰਦਰੂ', mr: 'तोंडली', gu: 'ટીંડોળા' },
+  "BOTTLE_GOURD": { en: 'Bottle Gourd (Lauki)', hi: 'लौकी', pa: 'ਘੀਆ ਕੱਦੂ', mr: 'दुधी भोपळा', gu: 'દૂધી' },
+  "FRENCH_BEANS_FRASBEAN": { en: 'French Beans', hi: 'फ्रेंच बीन्स (फरासबी)', pa: 'ਫਰਾਂਸਬੀਨ', mr: 'फरसबी', gu: 'ફણસી' },
+  "BEETROOT": { en: 'Beetroot (Chukandar)', hi: 'चुकंदर', pa: 'ਚੁਕੰਦਰ', mr: 'बीट', gu: 'બીટ' },
+  "RADDISH": { en: 'Radish (Mooli)', hi: 'मूली', pa: 'ਮੂਲੀ', mr: 'मुळा', gu: 'મૂળા' },
+  "BITTER_GOURD": { en: 'Bitter Gourd (Karela)', hi: 'करेला', pa: 'ਕਰੇਲਾ', mr: 'कारले', gu: 'કારેલા' },
+  "CAPSICUM": { en: 'Capsicum (Shimla Mirch)', hi: 'शिमला मिर्च', pa: 'ਸ਼ਿਮਲਾ ਮਿਰਚ', mr: 'ढोबळी मिरची', gu: 'કેપ્સિકમ (શિમલા મરચું)' },
+  "GUAR_SEED_CLUSTER_BEANS_SEED": { en: 'Guar Seed', hi: 'ग्वार सीड (ग्वार दाना)', pa: 'ਗੁਆਰ ਬੀਜ', mr: 'गवार बियाणे', gu: 'ગુવાર બીજ' },
+  "CUCUMBAR_KHEERA": { en: 'Cucumber (Kheera)', hi: 'खीरा', pa: 'ਖੀਰਾ', mr: 'काकडी', gu: 'કાકડી' },
+  "PAPAYA": { en: 'Papaya (Papita)', hi: 'पपीता', pa: 'ਪਪੀਤਾ', mr: 'पपई', gu: 'પપૈયું' },
+  "SPINACH": { en: 'Spinach (Palak)', hi: 'पालक', pa: 'ਪਾਲਕ', mr: 'पालक', gu: 'પાલક' },
+  "CHIKOOS_SAPOTA": { en: 'Chikoo (Sapota)', hi: 'चीकू', pa: 'ਚੀਕੂ', mr: 'चिकू', gu: 'ચીકુ' },
+  "AMARANTHUS": { en: 'Amaranthus (Chaulai)', hi: 'चौलाई साग', pa: 'ਚੌਲਾਈ ਸਾਗ', mr: 'माठ भाजी', gu: 'તાંદળજો' },
+  "GREEN_PEAS": { en: 'Green Peas (Matar)', hi: 'हरी मटर', pa: 'ਹਰੇ ਮਟਰ', mr: 'हिरवा वाटाणा', gu: 'લીલા વટાણા' },
+  "TAPIOCA": { en: 'Tapioca (Cassava)', hi: 'टैपिओका (कसावा)', pa: 'ਟੈਪੀਓਕਾ (ਕਸਾਵਾ)', mr: 'साबुदाणा कंद', gu: 'ટૅપિયોકા' },
+  "CLUSTER_BEANS": { en: 'Cluster Beans (Gwar Phali)', hi: 'ग्वार फली', pa: 'ਗੁਆਰ ਫਲੀ', mr: 'गवार शेंग', gu: 'ગુવાર શિંગ' },
+  "BEANS": { en: 'Beans (Sem Phali)', hi: 'सेम फली', pa: 'ਸੇਮ ਫਲੀ', mr: 'घेवडा', gu: 'વાલોળ' },
+  "ELEPHANT_YAM_SURAN_AMORPHOPHALLUS": { en: 'Elephant Yam (Suran)', hi: 'सूरन (जमीकंद)', pa: 'ਜ਼ਿਮੀਕੰਦ', mr: 'सुरण', gu: 'સૂરણ' },
+  "MUSHROOM": { en: 'Mushroom (Khumb)', hi: 'मशरूम (खुम्ब)', pa: 'ਖੁੰਭ (ਮਸ਼ਰੂਮ)', mr: 'अळंबी (मशरूम)', gu: 'મશરૂમ' },
+  "MOATH_DAL": { en: 'Moth Dal (Moth)', hi: 'मोठ दाल', pa: 'ਮੋਠ ਦਾਲ', mr: 'मटकी डाळ', gu: 'મઠની દાળ' },
+  "CARROT": { en: 'Carrot (Gajar)', hi: 'गाजर', pa: 'ਗਾਜਰ', mr: 'गाजर', gu: 'ગાજર' },
+  "SNAKEGUARD": { en: 'Snake Gourd (Chichinda)', hi: 'चिचिंडा (पडवल)', pa: 'ਪੜਵਲ', mr: 'पडवळ', gu: 'પંડોળા' },
+  "GREEN_AVARE_W": { en: 'Green Avare (Sem)', hi: 'हरी सेम (अवरे)', pa: 'ਹਰੀ ਸੇਮ', mr: 'पावटा', gu: 'પાપડી (વાલ)' },
 };
 
 export const MANDI_LOCALIZATIONS: Record<string, Partial<Record<Language, string>>> = {
@@ -2632,19 +2673,30 @@ export const MANDI_LOCALIZATIONS: Record<string, Partial<Record<Language, string
 };
 
 
+const SORTED_COMMODITY_ENTRIES = Object.entries(COMMODITY_LOCALIZATIONS).sort(
+  ([a], [b]) => b.length - a.length
+);
+
 export function getLocalizedCommodityName(
   codeOrName: string | undefined | null,
   lang: Language,
   fallback?: string
 ): string {
-  if (!codeOrName) return fallback || '';
-  const upper = codeOrName.toUpperCase();
-  const direct = COMMODITY_LOCALIZATIONS[upper];
+  if (!codeOrName) return sanitizeCommoditySpelling(fallback) || '';
+  const upper = codeOrName.trim().toUpperCase();
+  const normalizedKey = upper.replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  const direct = COMMODITY_LOCALIZATIONS[upper] || COMMODITY_LOCALIZATIONS[normalizedKey];
   if (direct && direct[lang]) return direct[lang]!;
-  for (const [key, map] of Object.entries(COMMODITY_LOCALIZATIONS)) {
-    if (upper.includes(key) && map[lang]) return map[lang]!;
+  if (direct && direct.en && lang === 'en') return direct.en;
+
+  for (const [key, map] of SORTED_COMMODITY_ENTRIES) {
+    const boundaryMatch = new RegExp(`(?:^|[^A-Z0-9])${key}(?:$|[^A-Z0-9])`).test(upper);
+    if (boundaryMatch) {
+      if (map[lang]) return map[lang]!;
+      if (lang === 'en' && map.en) return map.en;
+    }
   }
-  return fallback || codeOrName;
+  return sanitizeCommoditySpelling(fallback || codeOrName);
 }
 
 export function getLocalizedMandiName(

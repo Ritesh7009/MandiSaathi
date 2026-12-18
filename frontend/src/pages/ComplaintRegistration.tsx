@@ -14,6 +14,7 @@ import { useToast } from '@astryxdesign/core/Toast';
 import { useLanguage } from '../context/LanguageContext';
 import { api } from '../services/apiClient';
 import { useWebCmdPage } from '../services/webcmdBridge';
+import { formatDateTimeIst, formatIndianDateNumeric } from '../utils/format';
 import { LottieBadge } from '../components/ui/LottieBadge';
 import { TransitionPanel } from '../components/ui/MotionPrimitives';
 import {
@@ -73,6 +74,8 @@ export const ComplaintRegistration: React.FC = () => {
   const [trackedComplaint, setTrackedComplaint] = useState<Complaint | null>(null);
   const [trackError, setTrackError] = useState<string | null>(null);
   const [isTracking, setIsTracking] = useState<boolean>(false);
+  const [confirmDelete, setConfirmDelete] = useState<boolean>(false);
+  const [isDeleting, setIsDeleting] = useState<boolean>(false);
 
   // Safe local history (stores metadata only, never tracking tokens)
   const [filedHistory, setFiledHistory] = useState<StoredComplaintSummary[]>(() => {
@@ -311,6 +314,7 @@ export const ComplaintRegistration: React.FC = () => {
     setIsTracking(true);
     setTrackError(null);
     setTrackedComplaint(null);
+    setConfirmDelete(false);
     try {
       const result = await api.getComplaintByRef(ref, tok);
       setTrackedComplaint(result);
@@ -318,6 +322,35 @@ export const ComplaintRegistration: React.FC = () => {
       setTrackError((err as Error).message || copy.trackNotFound);
     } finally {
       setIsTracking(false);
+    }
+  };
+
+  const handleDeleteTrackedComplaint = async () => {
+    if (!trackedComplaint || !trackToken.trim()) return;
+    setIsDeleting(true);
+    setTrackError(null);
+    try {
+      await api.deleteComplaint(trackedComplaint.referenceNumber, trackToken.trim());
+      setFiledHistory((prev) =>
+        prev.filter((item) => item.referenceNumber !== trackedComplaint.referenceNumber)
+      );
+      setTrackedComplaint(null);
+      setConfirmDelete(false);
+      setTrackRef('');
+      setTrackToken('');
+      showToast({
+        body:
+          language === 'hi'
+            ? 'शिकायत रिकॉर्ड स्थायी रूप से हटा दिया गया।'
+            : language === 'pa'
+            ? 'ਸ਼ਿਕਾਇਤ ਰਿਕਾਰਡ ਪੱਕੇ ਤੌਰ ਤੇ ਮਿਟਾ ਦਿੱਤਾ ਗਿਆ।'
+            : 'Grievance record permanently deleted.',
+        type: 'info',
+      });
+    } catch (err) {
+      setTrackError((err as Error).message || 'Could not delete complaint record.');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -898,12 +931,12 @@ export const ComplaintRegistration: React.FC = () => {
               )}
 
               {trackedComplaint && (
-                <div className="pt-4 border-t border-line space-y-2.5 text-xs">
+                <div data-testid="tracked-complaint-details" className="pt-4 border-t border-line space-y-3 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono tnum font-bold text-ink">
                       {trackedComplaint.referenceNumber}
                     </span>
-                    <Badge variant="success" label={t('statusRecorded')} />
+                    <Badge variant="success" label={trackedComplaint.status || t('statusRecorded')} />
                   </div>
                   <p className="font-medium text-ink">
                     {categoryLabelMap[trackedComplaint.category] || trackedComplaint.category}
@@ -915,9 +948,71 @@ export const ComplaintRegistration: React.FC = () => {
                       {trackedComplaint.mandiName ? ` (${trackedComplaint.mandiName})` : ''}
                     </span>
                   </p>
-                  <p className="text-ink leading-relaxed">
-                    {trackedComplaint.description}
-                  </p>
+                  <p className="text-ink leading-relaxed">{trackedComplaint.description}</p>
+
+                  {trackedComplaint.history && trackedComplaint.history.length > 0 && (
+                    <div className="pt-2 border-t border-line space-y-1.5">
+                      <span className="text-xs font-semibold text-ink-muted block">
+                        {language === 'hi'
+                          ? 'स्थिति इतिहास'
+                          : language === 'pa'
+                          ? 'ਸਥਿਤੀ ਇਤਿਹਾਸ'
+                          : 'Status History Timeline'}
+                      </span>
+                      <ul className="space-y-1.5">
+                        {trackedComplaint.history.map((h) => (
+                          <li key={h.id} className="rounded-lg bg-surface-subtle px-2.5 py-2 border border-line">
+                            <div className="flex items-center justify-between gap-2 font-mono text-xs">
+                              <span className="font-semibold text-canopy dark:text-canopy-bright">{h.newStatus}</span>
+                              <span className="text-ink-muted">{formatDateTimeIst(h.createdAt, language)}</span>
+                            </div>
+                            <p className="text-xs text-ink-muted mt-0.5">{h.note}</p>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <div className="rounded-lg bg-surface-subtle border border-line p-2.5 text-xs text-ink-muted space-y-1">
+                    <p>
+                      {trackedComplaint.retentionPolicyNotice ||
+                        'Retained for 365 days unless deleted earlier by the complainant.'}
+                    </p>
+                    {trackedComplaint.retentionExpiresAt && (
+                      <p className="font-mono">
+                        Retention until: {formatIndianDateNumeric(trackedComplaint.retentionExpiresAt)}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="pt-1 flex flex-wrap items-center justify-end gap-2">
+                    {!confirmDelete ? (
+                      <Button
+                        label={language === 'hi' ? 'मेरा रिकॉर्ड हटाएं' : language === 'pa' ? 'ਰਿਕਾਰਡ ਮਿਟਾਓ' : 'Delete Record'}
+                        variant="destructive"
+                        size="sm"
+                        icon={<Trash weight="duotone" className="w-3.5 h-3.5" />}
+                        onClick={() => setConfirmDelete(true)}
+                      />
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <Button
+                          label="Cancel"
+                          variant="ghost"
+                          size="sm"
+                          isDisabled={isDeleting}
+                          onClick={() => setConfirmDelete(false)}
+                        />
+                        <Button
+                          label={isDeleting ? 'Deleting...' : 'Confirm Permanent Delete'}
+                          variant="destructive"
+                          size="sm"
+                          isLoading={isDeleting}
+                          onClick={handleDeleteTrackedComplaint}
+                        />
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>

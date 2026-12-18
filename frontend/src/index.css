@@ -23,10 +23,10 @@
     --ms-border-strong: rgba(11, 79, 55, 0.22);
     --ms-text: #0d1f17;
     --ms-text-rgb: 13 31 23;
-    --ms-text-muted: #445a4f;
-    --ms-text-muted-rgb: 68 90 79;
-    --ms-text-subtle: #50665b;
-    --ms-text-subtle-rgb: 80 102 91;
+    --ms-text-muted: #3b5246;
+    --ms-text-muted-rgb: 59 82 70;
+    --ms-text-subtle: #445c50;
+    --ms-text-subtle-rgb: 68 92 80;
     --ms-emerald: #0b4f37;
     --ms-emerald-rgb: 11 79 55;
     --ms-emerald-bright: #10b981;
@@ -61,10 +61,10 @@
     --ms-border-strong: rgba(52, 211, 153, 0.28);
     --ms-text: #f0f5f2;
     --ms-text-rgb: 240 245 242;
-    --ms-text-muted: #9eb5a8;
-    --ms-text-muted-rgb: 158 181 168;
-    --ms-text-subtle: #839c8f;
-    --ms-text-subtle-rgb: 131 156 143;
+    --ms-text-muted: #b1c5ba;
+    --ms-text-muted-rgb: 177 197 186;
+    --ms-text-subtle: #99b0a3;
+    --ms-text-subtle-rgb: 153 176 163;
     --ms-emerald: #057a55;
     --ms-emerald-rgb: 5 122 85;
     --ms-emerald-bright: #34d399;
@@ -88,6 +88,7 @@
   html {
     scroll-behavior: smooth;
     -webkit-tap-highlight-color: transparent;
+    scroll-padding-top: 5.25rem;
   }
 
   html.text-lg {
@@ -102,7 +103,11 @@
     -moz-osx-font-smoothing: grayscale;
     min-height: 100dvh;
     line-height: 1.5;
-    overflow-x: hidden;
+    overflow-x: clip;
+  }
+
+  h1, h2, h3, [id] {
+    scroll-margin-top: 5.25rem;
   }
 
   h1, h2 {

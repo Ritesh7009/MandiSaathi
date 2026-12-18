@@ -10,6 +10,8 @@ export type Language =
   | 'kn'   // ಕನ್ನಡ (Kannada - kn-IN)
   | 'ml';  // മലയാളം (Malayalam - ml-IN)
 
+export type ProvenanceType = 'OFFICIAL_INGESTION' | 'HISTORICAL_VERIFIED' | 'DEMO_REFERENCE';
+
 export interface HealthResponse {
   status: 'UP' | 'DOWN' | 'DEGRADED';
   timestamp: string;
@@ -26,23 +28,21 @@ export interface HealthResponse {
       prismaStt: string;
       timbreTts: string;
     };
-    gnaniPrismaStt?: {
-      status: string;
-      model: string;
-      endpoint: string;
-    };
-    gnaniTimbreTts?: {
-      status: string;
-      model: string;
-      voiceHindi?: string;
-      voicePunjabi?: string;
-      voiceEnglish?: string;
-      endpoint: string;
-    };
     mandiDataSource?: {
       status: string;
       source: string;
-      catalog: string;
+      officialRecordCount?: number;
+      lastSuccessfulSyncAt?: string | null;
+      catalog?: string;
+    };
+    weather?: {
+      status: string;
+      source: string;
+    };
+    serviceNavigator?: {
+      enabled: boolean;
+      allowDevDemoJourney: boolean;
+      geminiNluConfigured: boolean;
     };
   };
 }
@@ -55,6 +55,8 @@ export interface Commodity {
   namePa: string | null;
   category: string;
   defaultUnit: string;
+  mspPrice?: number | null;
+  mspSeason?: string | null;
 }
 
 export interface Mandi {
@@ -89,19 +91,127 @@ export interface PriceRecord {
   arrivalQuantity: number | null;
   unit: string;
   dataSource: string;
+  sourceUrl?: string | null;
   variety?: string;
-  provenanceType?: string;
+  provenanceType?: ProvenanceType | string;
   verified: boolean;
+  ingestedAt?: string;
+}
+
+export interface OmittedMandiInfo {
+  mandiCode: string;
+  mandiName: string;
+  reason: string;
 }
 
 export interface PriceComparison {
   commodity: Commodity;
   records: PriceRecord[];
+  omittedMandis?: OmittedMandiInfo[];
   summaryEn: string;
   summaryHi: string;
   summaryPa: string;
-  commonVariety?: string;
-  commonDate?: string;
+  commonVariety?: string | null;
+  commonDate?: string | null;
+  commonUnit?: string | null;
+  commonProvenance?: ProvenanceType | null;
+}
+
+export interface SellingCalculatorInput {
+  quantityQtl: number;
+  distanceKm: number;
+  transportRatePerQtl?: number;
+  transportRatePerKm?: number;
+  loadingPerQtl: number;
+  unloadingPerQtl: number;
+  marketFeePercent: number;
+  estimatedSellingPricePerQtl: number;
+  comparisonPricePerQtl?: number;
+}
+
+export interface SellingCalculatorResult {
+  quantityQtl: number;
+  distanceKm: number;
+  estimatedSellingPricePerQtl: number;
+  grossSellingAmount: number;
+  freightExpense: number;
+  handlingExpense: number;
+  marketChargesExpense: number;
+  totalEstimatedExpenses: number;
+  estimatedNetSellingReturn: number;
+  effectiveNetPerQtl: number;
+  comparisonMandiGrossAmount: number | null;
+  estimatedNetDifferenceVsComparison: number | null;
+  disclaimer: string;
+}
+
+export interface DistrictWeatherPayload {
+  district: string;
+  state: string;
+  latitude: number;
+  longitude: number;
+  available: boolean;
+  stale: boolean;
+  source: string;
+  sourceUrl: string;
+  observedAt: string | null;
+  fetchedAt: string;
+  temperatureC: number | null;
+  tempMinC: number | null;
+  tempMaxC: number | null;
+  relativeHumidity: number | null;
+  rainfallMm: number | null;
+  windKmph: number | null;
+  weatherCode: number | null;
+  conditionLabelEn: string;
+  conditionLabelHi: string;
+  conditionLabelPa: string;
+  forecast: Array<{
+    date: string;
+    tempMinC: number;
+    tempMaxC: number;
+    rainfallMm: number;
+    weatherCode: number;
+  }>;
+  errorMessage?: string;
+  availableDistricts?: Array<{
+    key: string;
+    label: string;
+    state: string;
+  }>;
+}
+
+export interface WatchlistState {
+  ownerKey?: string;
+  savedCrops: string[];
+  savedMandis: string[];
+  preferredDistrict: string | null;
+  alertsEnabled: boolean;
+  alertFrequency: 'INSTANT_FILING' | 'DAILY_MORNING';
+  percentageChangeThreshold: number;
+  notificationPermission: 'default' | 'granted' | 'denied';
+  updatedAt: string;
+  triggeredNotifications?: NotificationEvent[];
+}
+
+export interface NotificationEvent {
+  id: number;
+  commodityCode: string;
+  mandiCode: string | null;
+  eventType: 'NEW_FILING' | 'PRICE_THRESHOLD';
+  title: string;
+  body: string;
+  delivered: boolean;
+  createdAt: string;
+}
+
+export interface LanguageSupportInfo {
+  name: string;
+  bcp47: string;
+  gnaniSttCode: string;
+  gnaniTtsSpeaker: string;
+  uiCoverage: 'COMPLETE' | 'CORE_LOCALIZED';
+  speechSupport: 'CLOUD_STT_TTS' | 'CLOUD_STT_BROWSER_TTS';
 }
 
 export interface GovernmentScheme {
@@ -138,6 +248,15 @@ export interface ComplaintRequest {
   farmerPhone?: string;
 }
 
+export interface ComplaintStatusHistory {
+  id: number;
+  previousStatus: string | null;
+  newStatus: string;
+  note: string;
+  changedBy: string;
+  createdAt: string;
+}
+
 export interface Complaint {
   id: number;
   referenceNumber: string;
@@ -151,13 +270,20 @@ export interface Complaint {
   farmerName: string | null;
   farmerPhone: string | null;
   status: string;
+  retentionExpiresAt?: string;
+  retentionPolicyNotice?: string;
+  legalDisclosure?: string;
   createdAt: string;
+  updatedAt?: string;
+  history?: ComplaintStatusHistory[];
 }
 
 export interface VoiceQueryResponse {
   transcript: string;
   detectedLanguage: string;
   intent?: string;
+  clarificationNeeded?: boolean;
+  clarificationReason?: string;
   extractedEntities?: Record<string, string>;
   priceRecords?: PriceRecord[];
   responseText: string;
@@ -183,6 +309,7 @@ export interface IngestionSummary {
   skippedCount: number;
   status: string;
   message: string;
+  errorDetails?: string | null;
   timestamp: string;
 }
 
@@ -197,6 +324,7 @@ export interface IngestionRun {
   skippedCount: number;
   message: string | null;
   errorDetails: string | null;
+  sourceUrl?: string | null;
   triggeredBy: string;
 }
 
@@ -206,6 +334,8 @@ export interface SyncStatus {
   zone: string;
   isRunning: boolean;
   upstreamStatus: string;
+  officialRecordCount?: number;
+  lastSuccessfulSyncAt?: string | null;
   latestRun: IngestionRun | null;
   recentRuns: IngestionRun[];
 }

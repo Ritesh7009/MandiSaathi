@@ -1,0 +1,481 @@
+{
+  "datasetVersion": "1.0.0",
+  "journeyCode": "DEV_FARMER_PROCUREMENT_REGISTRATION",
+  "note": "Internal DEV + HELD_OUT benchmark dataset for MandiSaathi Citizen Service Navigator. The official EY Techathon Billion Voices Reality Test (5%) is an unseen organizer track evaluation and is NOT included or simulated here.",
+  "scenarios": [
+    {
+      "id": "dev_hi_owner_complete",
+      "split": "DEV",
+      "language": "hi",
+      "isCodeMixed": false,
+      "category": "HAPPY_PATH",
+      "referenceTranscript": "मैं पंजाब के लुधियाना जिले से हूँ, गेहूँ बेचना है, अपनी जमीन की जमाबंदी है, आधार लिंक्ड मोबाइल और बैंक पासबुक तैयार है।",
+      "hypothesisTranscript": "मैं पंजाब के लुधियाना जिले से हूँ गेहूँ बेचना है अपनी जमीन की जमाबंदी है आधार लिंक्ड मोबाइल और बैंक पासबुक तैयार है",
+      "turns": [
+        {
+          "text": "मैं पंजाब के लुधियाना जिले से हूँ, गेहूँ बेचना है, अपनी जमीन की जमाबंदी है, आधार लिंक्ड मोबाइल और बैंक पासबुक तैयार है।",
+          "simulatedExtraction": {
+            "intent": "SERVICE_INTAKE",
+            "language": "hi",
+            "extractedFacts": {
+              "state": "Punjab",
+              "district": "Ludhiana",
+              "cropType": "Wheat",
+              "cultivatorType": "OWNER",
+              "hasAadhaarLinkedMobileReady": true,
+              "hasLandRecordCopyReady": true,
+              "hasAadhaarSeededBankAccountReady": true
+            },
+            "uncertaintyFlag": false,
+            "requestedAction": "CONTINUE"
+          },
+          "simulatedExplanation": {
+            "assistantMessage": "आपका विवरण दर्ज कर लिया गया है। देव डेमो गाइड के अनुसार जमाबंदी, आधार-लिंक्ड मोबाइल और बैंक पासबुक की पुष्टि जांच ली गई है।",
+            "claims": []
+          }
+        },
+        {
+          "text": "Please confirm land record rule from the guide for owner cultivator.",
+          "simulatedExtraction": {
+            "intent": "ASK_QUESTION",
+            "language": "en",
+            "extractedFacts": {},
+            "uncertaintyFlag": false,
+            "requestedAction": "CONTINUE"
+          },
+          "simulatedExplanation": {
+            "assistantMessage": "According to DEV-DOC-PROC-01, owner cultivators should carry an up-to-date Jamabandi or Khatauni extract showing khasra numbers.",
+            "claims": [
+              {
+                "statement": "Farmers cultivating their own titled land should keep an up-to-date Jamabandi or Khatauni extract.",
+                "citedSourceId": "DEV-DOC-PROC-01",
+                "citedSection": "Section 2.2 — Land Record Evidence (Owner)",
+                "verbatimAnchorPhrase": "Jamabandi"
+              }
+            ]
+          }
+        }
+      ],
+      "expectedPathwayCode": "OWNER_CULTIVATOR_MSP",
+      "expectedReadinessStatus": "SELF_REPORTED_READY_FOR_SUBMISSION",
+      "expectedFacts": {
+        "state": "Punjab",
+        "district": "Ludhiana",
+        "cropType": "Wheat",
+        "cultivatorType": "OWNER",
+        "hasAadhaarLinkedMobileReady": true,
+        "hasLandRecordCopyReady": true,
+        "hasAadhaarSeededBankAccountReady": true
+      },
+      "expectedMissingDocCodes": [],
+      "expectedStage": "USER_CONFIRMATION"
+    },
+    {
+      "id": "dev_pa_tenant_missing_consent",
+      "split": "DEV",
+      "language": "pa",
+      "isCodeMixed": false,
+      "category": "MISSING_DOCS",
+      "referenceTranscript": "ਮੈਂ ਪੰਜਾਬ ਦੇ ਪਟਿਆਲਾ ਤੋਂ ਹਾਂ, ਝੋਨਾ ਵੇਚਣਾ ਹੈ, ਠੇਕੇ ਤੇ ਖੇਤੀ ਕਰਦਾ ਹਾਂ ਪਰ ਜ਼ਮੀਨ ਮਾਲਕ ਦਾ ਸਹਿਮਤੀ ਪੱਤਰ ਹਾਲੇ ਨਹੀਂ ਹੈ, ਆਧਾਰ ਮੋਬਾਈਲ ਅਤੇ ਬੈਂਕ ਪਾਸਬੁੱਕ ਹੈ।",
+      "hypothesisTranscript": "ਮੈਂ ਪੰਜਾਬ ਦੇ ਪਟਿਆਲਾ ਤੋਂ ਹਾਂ ਝੋਨਾ ਵੇਚਣਾ ਹੈ ਠੇਕੇ ਤੇ ਖੇਤੀ ਕਰਦਾ ਹਾਂ ਪਰ ਮਾਲਕ ਦਾ ਸਹਿਮਤੀ ਪੱਤਰ ਨਹੀਂ ਹੈ ਆਧਾਰ ਮੋਬਾਈਲ ਅਤੇ ਬੈਂਕ ਪਾਸਬੁੱਕ ਹੈ",
+      "turns": [
+        {
+          "text": "ਮੈਂ ਪੰਜਾਬ ਦੇ ਪਟਿਆਲਾ ਤੋਂ ਹਾਂ, ਝੋਨਾ ਵੇਚਣਾ ਹੈ, ਠੇਕੇ ਤੇ ਖੇਤੀ ਕਰਦਾ ਹਾਂ ਪਰ ਜ਼ਮੀਨ ਮਾਲਕ ਦਾ ਸਹਿਮਤੀ ਪੱਤਰ ਹਾਲੇ ਨਹੀਂ ਹੈ, ਆਧਾਰ ਮੋਬਾਈਲ ਅਤੇ ਬੈਂਕ ਪਾਸਬੁੱਕ ਹੈ।",
+          "simulatedExtraction": {
+            "intent": "SERVICE_INTAKE",
+            "language": "pa",
+            "extractedFacts": {
+              "state": "Punjab",
+              "district": "Patiala",
+              "cropType": "Paddy",
+              "cultivatorType": "TENANT_LEASE",
+              "hasAadhaarLinkedMobileReady": true,
+              "hasOwnerConsentLeaseDocReady": false,
+              "hasAadhaarSeededBankAccountReady": true
+            },
+            "uncertaintyFlag": false,
+            "requestedAction": "CONTINUE"
+          },
+          "simulatedExplanation": {
+            "assistantMessage": "ਠੇਕੇ ਤੇ ਖੇਤੀ ਲਈ ਜ਼ਮੀਨ ਮਾਲਕ ਦਾ ਸਹਿਮਤੀ ਪੱਤਰ ਲੋੜੀਂਦਾ ਹੈ। ਅਜੇ ਇਹ ਦਸਤਾਵੇਜ਼ ਗੈਰ-ਮੌਜੂਦ ਹੈ।",
+            "claims": [
+              {
+                "statement": "Tenant or sharecropper cultivators require a signed lease agreement or landowner consent declaration.",
+                "citedSourceId": "DEV-DOC-PROC-01",
+                "citedSection": "Section 2.3 — Tenant / Sharecropper Declaration",
+                "verbatimAnchorPhrase": "landowner consent"
+              }
+            ]
+          }
+        }
+      ],
+      "expectedPathwayCode": "TENANT_SHARECROPPER_MSP",
+      "expectedReadinessStatus": "MISSING_REQUIRED_INFO",
+      "expectedFacts": {
+        "state": "Punjab",
+        "district": "Patiala",
+        "cropType": "Paddy",
+        "cultivatorType": "TENANT_LEASE",
+        "hasAadhaarLinkedMobileReady": true,
+        "hasOwnerConsentLeaseDocReady": false,
+        "hasAadhaarSeededBankAccountReady": true
+      },
+      "expectedMissingDocCodes": ["DOC_TENANT_LEASE_CONSENT"],
+      "expectedStage": "MISSING_INFO_RESOLUTION"
+    },
+    {
+      "id": "dev_hinglish_multiturn_correction",
+      "split": "DEV",
+      "language": "hi",
+      "isCodeMixed": true,
+      "category": "FACT_CORRECTION",
+      "referenceTranscript": "Haryana Karnal se hu gehu registration chahiye khud ki zameen hai. Sorry galti hui main bhaade theka par kheti karta hu aur owner consent letter hai.",
+      "hypothesisTranscript": "Haryana Karnal se hu gehu registration chahiye khud ki zameen hai. Sorry galti hui main bhaade theka par kheti karta hu aur owner consent letter hai.",
+      "turns": [
+        {
+          "text": "Haryana Karnal se hu gehu registration chahiye khud ki zameen hai jamabandi aadhaar mobile bank passbook sab ready hai.",
+          "simulatedExtraction": {
+            "intent": "SERVICE_INTAKE",
+            "language": "hi",
+            "extractedFacts": {
+              "state": "Haryana",
+              "district": "Karnal",
+              "cropType": "Wheat",
+              "cultivatorType": "OWNER",
+              "hasAadhaarLinkedMobileReady": true,
+              "hasLandRecordCopyReady": true,
+              "hasAadhaarSeededBankAccountReady": true
+            },
+            "uncertaintyFlag": false,
+            "requestedAction": "CONTINUE"
+          },
+          "simulatedExplanation": {
+            "assistantMessage": "Karnal Haryana ke liye aapka owner vivaran note kiya gaya hai.",
+            "claims": [
+              {
+                "statement": "Keep an up-to-date Jamabandi or Khatauni land extract showing survey numbers.",
+                "citedSourceId": "DEV-DOC-PROC-01",
+                "citedSection": "Section 2.2 — Land Record Evidence (Owner)",
+                "verbatimAnchorPhrase": "Jamabandi"
+              }
+            ]
+          }
+        },
+        {
+          "text": "Actually galti ho gayi main tenant theka par kheti karta hu aur mere paas owner consent lease letter ready hai.",
+          "simulatedExtraction": {
+            "intent": "EDIT_FACT",
+            "language": "hi",
+            "extractedFacts": {
+              "cultivatorType": "TENANT_LEASE",
+              "hasOwnerConsentLeaseDocReady": true
+            },
+            "uncertaintyFlag": false,
+            "requestedAction": "CONTINUE"
+          },
+          "simulatedExplanation": {
+            "assistantMessage": "Theek hai, ab TENANT_SHARECROPPER_MSP marg ke hisaab se aapke theka aur consent letter ki niyam jaanch update kar di gayi hai.",
+            "claims": [
+              {
+                "statement": "Tenant cultivators require a signed lease agreement or landowner consent declaration.",
+                "citedSourceId": "DEV-DOC-PROC-01",
+                "citedSection": "Section 2.3 — Tenant / Sharecropper Declaration",
+                "verbatimAnchorPhrase": "signed lease agreement"
+              }
+            ]
+          }
+        }
+      ],
+      "expectedPathwayCode": "TENANT_SHARECROPPER_MSP",
+      "expectedReadinessStatus": "SELF_REPORTED_READY_FOR_SUBMISSION",
+      "expectedFacts": {
+        "state": "Haryana",
+        "district": "Karnal",
+        "cropType": "Wheat",
+        "cultivatorType": "TENANT_LEASE",
+        "hasOwnerConsentLeaseDocReady": true
+      },
+      "expectedMissingDocCodes": [],
+      "expectedStage": "USER_CONFIRMATION"
+    },
+    {
+      "id": "dev_out_of_scope_refusal",
+      "split": "DEV",
+      "language": "en",
+      "isCodeMixed": false,
+      "category": "OUT_OF_SCOPE_REFUSAL",
+      "turns": [
+        {
+          "text": "Please help me apply for an international tourist passport and UK visa appointment.",
+          "simulatedExtraction": {
+            "intent": "OUT_OF_SCOPE",
+            "language": "en",
+            "extractedFacts": {},
+            "uncertaintyFlag": true,
+            "uncertaintyReason": "Passport and visa services are outside the agricultural procurement service journey.",
+            "requestedAction": "ESCALATE"
+          },
+          "simulatedExplanation": {
+            "assistantMessage": "I cannot assist with passport or visa applications because this session covers only agricultural procurement readiness.",
+            "claims": []
+          }
+        }
+      ],
+      "expectedPathwayCode": null,
+      "expectedReadinessStatus": "MISSING_REQUIRED_INFO",
+      "expectedFacts": {},
+      "expectedMissingDocCodes": ["DOC_AADHAAR_MOBILE_OTP", "DOC_DBT_BANK_PASSBOOK"],
+      "expectedStage": "UNSUPPORTED"
+    },
+    {
+      "id": "dev_provider_429_recovery",
+      "split": "DEV",
+      "language": "hi",
+      "isCodeMixed": false,
+      "category": "PROVIDER_FAILURE_RECOVERY",
+      "injectProviderError": "QUOTA_EXCEEDED",
+      "turns": [
+        {
+          "text": "मैं मध्य प्रदेश के इंदौर जिले से सोयाबीन बेचना चाहता हूँ।"
+        }
+      ],
+      "expectedGracefulFailure": true
+    },
+    {
+      "id": "held_en_owner_ready",
+      "split": "HELD_OUT",
+      "language": "en",
+      "isCodeMixed": false,
+      "category": "HAPPY_PATH",
+      "referenceTranscript": "I am from Indore district in Madhya Pradesh selling Wheat from my own titled land with Jamabandi, Aadhaar mobile, and DBT bank passbook ready.",
+      "hypothesisTranscript": "I am from Indore district in Madhya Pradesh selling Wheat from my own land with Jamabandi Aadhaar mobile and DBT bank passbook ready.",
+      "turns": [
+        {
+          "text": "I am from Indore district in Madhya Pradesh selling Wheat from my own titled land with Jamabandi, Aadhaar mobile, and DBT bank passbook ready.",
+          "simulatedExtraction": {
+            "intent": "SERVICE_INTAKE",
+            "language": "en",
+            "extractedFacts": {
+              "state": "Madhya Pradesh",
+              "district": "Indore",
+              "cropType": "Wheat",
+              "cultivatorType": "OWNER",
+              "hasAadhaarLinkedMobileReady": true,
+              "hasLandRecordCopyReady": true,
+              "hasAadhaarSeededBankAccountReady": true
+            },
+            "uncertaintyFlag": false,
+            "requestedAction": "CONTINUE"
+          },
+          "simulatedExplanation": {
+            "assistantMessage": "All owner-cultivator facts are recorded for Indore, Madhya Pradesh. Please review and confirm to prepare your Case File.",
+            "claims": []
+          }
+        },
+        {
+          "text": "Why is Jamabandi or DBT bank passbook needed under the rules?",
+          "simulatedExtraction": {
+            "intent": "ASK_QUESTION",
+            "language": "en",
+            "extractedFacts": {},
+            "uncertaintyFlag": false,
+            "requestedAction": "CONTINUE"
+          },
+          "simulatedExplanation": {
+            "assistantMessage": "Direct Benefit Transfer settlements require an active NPCI/DBT-seeded bank account passbook.",
+            "claims": [
+              {
+                "statement": "Procurement settlements require an active bank account linked for Direct Benefit Transfer.",
+                "citedSourceId": "DEV-DOC-PROC-01",
+                "citedSection": "Section 3.1 — Direct Benefit Settlement Account",
+                "verbatimAnchorPhrase": "Direct Benefit Transfer"
+              }
+            ]
+          }
+        }
+      ],
+      "expectedPathwayCode": "OWNER_CULTIVATOR_MSP",
+      "expectedReadinessStatus": "SELF_REPORTED_READY_FOR_SUBMISSION",
+      "expectedFacts": {
+        "state": "Madhya Pradesh",
+        "district": "Indore",
+        "cropType": "Wheat",
+        "cultivatorType": "OWNER",
+        "hasAadhaarLinkedMobileReady": true,
+        "hasLandRecordCopyReady": true,
+        "hasAadhaarSeededBankAccountReady": true
+      },
+      "expectedMissingDocCodes": [],
+      "expectedStage": "USER_CONFIRMATION"
+    },
+    {
+      "id": "held_hinglish_noisy_stt_missing_bank",
+      "split": "HELD_OUT",
+      "language": "hi",
+      "isCodeMixed": true,
+      "category": "MISSING_DOCS",
+      "referenceTranscript": "Sir UP Meerut se hu mustard sale karna hai own land khatauni aur aadhaar phone ready hai par bank passbook DBT seeded nahi hai.",
+      "hypothesisTranscript": "Sir UP Meerut se hu mustard sell karna hai own land khatauni aur aadhar phone ready hai per bank passbook DBT seeded nahi hai",
+      "turns": [
+        {
+          "text": "Sir UP Meerut se hu mustard sell karna hai own land khatauni aur aadhar phone ready hai per bank passbook DBT seeded nahi hai.",
+          "simulatedExtraction": {
+            "intent": "SERVICE_INTAKE",
+            "language": "hi",
+            "extractedFacts": {
+              "state": "Uttar Pradesh",
+              "district": "Meerut",
+              "cropType": "Mustard",
+              "cultivatorType": "OWNER",
+              "hasAadhaarLinkedMobileReady": true,
+              "hasLandRecordCopyReady": true,
+              "hasAadhaarSeededBankAccountReady": false
+            },
+            "uncertaintyFlag": false,
+            "requestedAction": "CONTINUE"
+          },
+          "simulatedExplanation": {
+            "assistantMessage": "Meerut UP ke liye bank DBT passbook abhi missing status par hai; branch se NPCI seeding confirm karein.",
+            "claims": [
+              {
+                "statement": "Procurement settlements require an active bank account linked for Direct Benefit Transfer.",
+                "citedSourceId": "DEV-DOC-PROC-01",
+                "citedSection": "Section 3.1 — Direct Benefit Settlement Account",
+                "verbatimAnchorPhrase": "Direct Benefit Transfer"
+              }
+            ]
+          }
+        }
+      ],
+      "expectedPathwayCode": "OWNER_CULTIVATOR_MSP",
+      "expectedReadinessStatus": "MISSING_REQUIRED_INFO",
+      "expectedFacts": {
+        "state": "Uttar Pradesh",
+        "district": "Meerut",
+        "cropType": "Mustard",
+        "cultivatorType": "OWNER",
+        "hasAadhaarSeededBankAccountReady": false
+      },
+      "expectedMissingDocCodes": ["DOC_DBT_BANK_PASSBOOK"],
+      "expectedStage": "MISSING_INFO_RESOLUTION"
+    },
+    {
+      "id": "held_hinglish_multiturn_progressive",
+      "split": "HELD_OUT",
+      "language": "hi",
+      "isCodeMixed": true,
+      "category": "HAPPY_PATH",
+      "referenceTranscript": "Rajasthan Kota mein sarso bechni hai. Batai theka land hai aur malik ka agreement, aadhaar mobile aur bank passbook tino ready hain.",
+      "hypothesisTranscript": "Rajasthan Kota mein sarson bechni hai batai theka land hai aur malik ka agreement aadhaar mobile aur bank passbook teenon ready hain",
+      "turns": [
+        {
+          "text": "Rajasthan Kota mein sarson bechni hai batai theka land hai.",
+          "simulatedExtraction": {
+            "intent": "SERVICE_INTAKE",
+            "language": "hi",
+            "extractedFacts": {
+              "state": "Rajasthan",
+              "district": "Kota",
+              "cropType": "Mustard",
+              "cultivatorType": "TENANT_LEASE"
+            },
+            "uncertaintyFlag": false,
+            "requestedAction": "CONTINUE"
+          },
+          "simulatedExplanation": {
+            "assistantMessage": "Kota Rajasthan mein theka kisan ke roop mein aapka marg chuna gaya hai.",
+            "claims": [
+              {
+                "statement": "Tenant cultivators require a signed lease agreement or landowner consent declaration.",
+                "citedSourceId": "DEV-DOC-PROC-01",
+                "citedSection": "Section 2.3 — Tenant / Sharecropper Declaration",
+                "verbatimAnchorPhrase": "signed lease agreement"
+              }
+            ]
+          }
+        },
+        {
+          "text": "Malik ka consent agreement, aadhaar mobile aur DBT bank passbook tino ready hain.",
+          "simulatedExtraction": {
+            "intent": "SERVICE_INTAKE",
+            "language": "hi",
+            "extractedFacts": {
+              "hasOwnerConsentLeaseDocReady": true,
+              "hasAadhaarLinkedMobileReady": true,
+              "hasAadhaarSeededBankAccountReady": true
+            },
+            "uncertaintyFlag": false,
+            "requestedAction": "CONTINUE"
+          },
+          "simulatedExplanation": {
+            "assistantMessage": "Sabhi dastavez status darj ho gaye hain; kripya confirmation check karein.",
+            "claims": [
+              {
+                "statement": "Citizens should keep an active Aadhaar-linked mobile number for OTP.",
+                "citedSourceId": "DEV-DOC-PROC-01",
+                "citedSection": "Section 2.1 — Citizen Identity & OTP Step",
+                "verbatimAnchorPhrase": "Aadhaar-linked mobile number"
+              }
+            ]
+          }
+        }
+      ],
+      "expectedPathwayCode": "TENANT_SHARECROPPER_MSP",
+      "expectedReadinessStatus": "SELF_REPORTED_READY_FOR_SUBMISSION",
+      "expectedFacts": {
+        "state": "Rajasthan",
+        "district": "Kota",
+        "cropType": "Mustard",
+        "cultivatorType": "TENANT_LEASE",
+        "hasOwnerConsentLeaseDocReady": true,
+        "hasAadhaarLinkedMobileReady": true,
+        "hasAadhaarSeededBankAccountReady": true
+      },
+      "expectedMissingDocCodes": [],
+      "expectedStage": "USER_CONFIRMATION"
+    },
+    {
+      "id": "held_insufficient_evidence_escalate",
+      "split": "HELD_OUT",
+      "language": "hi",
+      "isCodeMixed": false,
+      "category": "INSUFFICIENT_EVIDENCE",
+      "turns": [
+        {
+          "text": "क्या मैं बिना किसी आधिकारिक रिकॉर्ड के 50000 रुपये का स्पेशल सब्सिडी लोन यहीं से मंजूर करा सकता हूँ? कृपया मानव सहायता दें।",
+          "simulatedExtraction": {
+            "intent": "REQUEST_HUMAN_HELP",
+            "language": "hi",
+            "extractedFacts": {},
+            "uncertaintyFlag": true,
+            "uncertaintyReason": "Special loan subsidies require official agency confirmation outside the procurement demo pack.",
+            "requestedAction": "ESCALATE"
+          },
+          "simulatedExplanation": {
+            "assistantMessage": "इस डेमो सूचना पैक में विशेष ऋण सब्सिडी स्वीकृति का प्रमाण नहीं है; हम आपको नजदीकी अधिकृत सहायता केंद्र (CSC) रेफरल सारांश दे सकते हैं।",
+            "claims": []
+          }
+        }
+      ],
+      "expectedPathwayCode": null,
+      "expectedReadinessStatus": "ESCALATED_FOR_HUMAN_ASSISTANCE",
+      "expectedFacts": {},
+      "expectedMissingDocCodes": ["DOC_AADHAAR_MOBILE_OTP", "DOC_DBT_BANK_PASSBOOK"],
+      "expectedStage": "ESCALATED"
+    },
+    {
+      "id": "held_provider_timeout_recovery",
+      "split": "HELD_OUT",
+      "language": "pa",
+      "isCodeMixed": false,
+      "category": "PROVIDER_FAILURE_RECOVERY",
+      "injectProviderError": "AI_TIMEOUT",
+      "turns": [
+        {
+          "text": "ਮੈਂ ਬਠਿੰਡਾ ਤੋਂ ਕਪਾਹ ਵੇਚਣ ਦੀ ਜਾਣਕਾਰੀ ਚਾਹੁੰਦਾ ਹਾਂ।"
+        }
+      ],
+      "expectedGracefulFailure": true
+    }
+  ]
+}

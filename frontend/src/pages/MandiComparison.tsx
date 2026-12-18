@@ -28,7 +28,13 @@ import { ErrorMessage } from '../components/ErrorMessage';
 import { GsapStaggerGrid } from '../components/ui/MotionPrimitives';
 import { LottieBadge } from '../components/ui/LottieBadge';
 import { MandiCorridorViz } from '../components/ui/MandiCorridorViz';
+import { ScrollableChipRow } from '../components/ui/ScrollableChipRow';
 import { renderProvenanceBadge } from './PriceIntelligence';
+import {
+  formatFarmerRelativeDate,
+  formatPriceUnit,
+  localizeStateName,
+} from '../utils/format';
 import {
   Scales,
   Grains,
@@ -64,11 +70,21 @@ export const MandiComparison: React.FC = () => {
     }
     return ['KHANNA_PB', 'SIRSA_HR', 'KARNAL_HR'];
   });
+  const [quantityQtl, setQuantityQtl] = useState<number>(() => {
+    const raw = Number(searchParams.get('qty'));
+    return Number.isFinite(raw) && raw > 0 ? raw : 25;
+  });
+  const [distanceKm, setDistanceKm] = useState<number>(30);
+  const [transportMode, setTransportMode] = useState<'per_qtl' | 'per_km'>('per_qtl');
   const [transportRatePerQtl, setTransportRatePerQtl] = useState<number>(() => {
     const raw = Number(searchParams.get('freight'));
     return Number.isFinite(raw) && raw >= 0 ? raw : 35;
   });
-  const [isCustomTransport, setIsCustomTransport] = useState<boolean>(() => Boolean(searchParams.get('freight')));
+  const [transportRatePerKm, setTransportRatePerKm] = useState<number>(25);
+  const [loadingPerQtl, setLoadingPerQtl] = useState<number>(10);
+  const [unloadingPerQtl, setUnloadingPerQtl] = useState<number>(10);
+  const [marketFeePercent, setMarketFeePercent] = useState<number>(2);
+  const [customSellingPrice, setCustomSellingPrice] = useState<number | null>(null);
   const [mandiSearchQuery, setMandiSearchQuery] = useState<string>('');
   const [zoomChartAxis, setZoomChartAxis] = useState<boolean>(true);
 
@@ -198,13 +214,92 @@ export const MandiComparison: React.FC = () => {
     return { best, lowest, spread, count: records.length };
   }, [comparison]);
 
+  const effectiveSellingPrice = useMemo(() => {
+    if (customSellingPrice !== null && Number.isFinite(customSellingPrice) && customSellingPrice >= 0) {
+      return customSellingPrice;
+    }
+    return analytics?.best.modalPrice ?? 0;
+  }, [customSellingPrice, analytics]);
+
+  const calculatorInput = useMemo(
+    () => ({
+      quantityQtl: Math.max(0.1, quantityQtl),
+      distanceKm: Math.max(0, distanceKm),
+      transportRatePerQtl: transportMode === 'per_qtl' ? Math.max(0, transportRatePerQtl) : undefined,
+      transportRatePerKm: transportMode === 'per_km' ? Math.max(0, transportRatePerKm) : undefined,
+      loadingPerQtl: Math.max(0, loadingPerQtl),
+      unloadingPerQtl: Math.max(0, unloadingPerQtl),
+      marketFeePercent: Math.max(0, Math.min(25, marketFeePercent)),
+      estimatedSellingPricePerQtl: Math.max(0, effectiveSellingPrice),
+      comparisonPricePerQtl: analytics?.lowest.modalPrice,
+    }),
+    [
+      quantityQtl,
+      distanceKm,
+      transportMode,
+      transportRatePerQtl,
+      transportRatePerKm,
+      loadingPerQtl,
+      unloadingPerQtl,
+      marketFeePercent,
+      effectiveSellingPrice,
+      analytics?.lowest.modalPrice,
+    ],
+  );
+
+  const { data: serverSellingResult } = useQuery({
+    queryKey: ['sellingReturnCalc', calculatorInput],
+    queryFn: () => api.calculateSellingReturn(calculatorInput),
+    enabled: calculatorInput.estimatedSellingPricePerQtl > 0,
+    staleTime: 30000,
+  });
+
   const transportCalc = useMemo(() => {
-    if (!analytics) return null;
-    const grossSpread50Qtl = analytics.spread * 50;
-    const transportTotal = transportRatePerQtl * 50;
-    const netEstimatedSpread = grossSpread50Qtl - transportTotal;
-    return { grossSpread50Qtl, transportTotal, netEstimatedSpread };
-  }, [analytics, transportRatePerQtl]);
+    if (serverSellingResult) return serverSellingResult;
+    const qty = calculatorInput.quantityQtl;
+    const grossSellingAmount = Number((qty * calculatorInput.estimatedSellingPricePerQtl).toFixed(2));
+    const freightExpense = Number(
+      (
+        transportMode === 'per_km'
+          ? calculatorInput.distanceKm * (calculatorInput.transportRatePerKm ?? 0)
+          : qty * (calculatorInput.transportRatePerQtl ?? 0)
+      ).toFixed(2),
+    );
+    const handlingExpense = Number(
+      (qty * (calculatorInput.loadingPerQtl + calculatorInput.unloadingPerQtl)).toFixed(2),
+    );
+    const marketChargesExpense = Number(
+      ((grossSellingAmount * calculatorInput.marketFeePercent) / 100).toFixed(2),
+    );
+    const totalEstimatedExpenses = Number(
+      (freightExpense + handlingExpense + marketChargesExpense).toFixed(2),
+    );
+    const estimatedNetSellingReturn = Number((grossSellingAmount - totalEstimatedExpenses).toFixed(2));
+    const effectiveNetPerQtl = Number((estimatedNetSellingReturn / qty).toFixed(2));
+    const comparisonGross =
+      analytics?.lowest.modalPrice !== undefined
+        ? Number((qty * analytics.lowest.modalPrice).toFixed(2))
+        : null;
+    const estimatedNetDifferenceVsComparison =
+      comparisonGross !== null ? Number((estimatedNetSellingReturn - comparisonGross).toFixed(2)) : null;
+
+    return {
+      quantityQtl: qty,
+      distanceKm: calculatorInput.distanceKm,
+      estimatedSellingPricePerQtl: calculatorInput.estimatedSellingPricePerQtl,
+      grossSellingAmount,
+      freightExpense,
+      handlingExpense,
+      marketChargesExpense,
+      totalEstimatedExpenses,
+      estimatedNetSellingReturn,
+      effectiveNetPerQtl,
+      comparisonMandiGrossAmount: comparisonGross,
+      estimatedNetDifferenceVsComparison,
+      disclaimer:
+        'Estimated selling return only. Actual earnings depend on produce moisture, quality grade, weighment, and market deductions; this is not a guaranteed profit.',
+    };
+  }, [serverSellingResult, calculatorInput, transportMode, analytics?.lowest.modalPrice]);
 
   const chartData = useMemo(() => {
     if (!comparison?.records) return [];
@@ -234,11 +329,12 @@ export const MandiComparison: React.FC = () => {
     if (selectedCommodity) next.set('commodity', selectedCommodity);
     if (selectedMandis.length >= 2) next.set('mandis', selectedMandis.join(','));
     if (selectedVariety) next.set('variety', selectedVariety);
+    if (quantityQtl !== 25) next.set('qty', String(quantityQtl));
     if (transportRatePerQtl !== 35) next.set('freight', String(transportRatePerQtl));
     if (next.toString() !== searchParams.toString()) {
       setSearchParams(next, { replace: true });
     }
-  }, [selectedCommodity, selectedMandis, selectedVariety, transportRatePerQtl, searchParams, setSearchParams]);
+  }, [selectedCommodity, selectedMandis, selectedVariety, quantityQtl, transportRatePerQtl, searchParams, setSearchParams]);
 
   useWebCmdPage({
     page: 'compare',
@@ -293,25 +389,40 @@ export const MandiComparison: React.FC = () => {
         },
       },
       {
-        name: 'set_transport_rate',
-        description: 'Update the transport cost per quintal (₹/Qtl) for the 50-quintal trolley net profit simulator.',
+        name: 'set_selling_calculator_inputs',
+        description:
+          'Configure quantity (Qtl), distance (km), transport rate, loading/unloading charges, market fee %, and estimated selling price for the selling return calculator.',
         inputSchema: {
           type: 'object',
           properties: {
+            quantityQtl: { type: 'number', description: 'Produce quantity in quintals.' },
+            distanceKm: { type: 'number', description: 'Transport distance in km.' },
             ratePerQtl: { type: 'number', description: 'Transport cost in INR per quintal (0–500).' },
+            loadingPerQtl: { type: 'number', description: 'Loading charges INR/qtl.' },
+            unloadingPerQtl: { type: 'number', description: 'Unloading charges INR/qtl.' },
+            marketFeePercent: { type: 'number', description: 'APMC/market charges %.' },
           },
-          required: ['ratePerQtl'],
         },
-        execute: ({ ratePerQtl }) => {
-          const val = Math.max(0, Math.min(500, Number(ratePerQtl) || 0));
-          setTransportRatePerQtl(val);
-          setIsCustomTransport(val !== 35);
-          return { transportRatePerQtl: val };
+        execute: ({ quantityQtl: q, distanceKm: d, ratePerQtl, loadingPerQtl: l, unloadingPerQtl: u, marketFeePercent: m }) => {
+          if (typeof q === 'number' && q > 0) setQuantityQtl(q);
+          if (typeof d === 'number' && d >= 0) setDistanceKm(d);
+          if (typeof ratePerQtl === 'number' && ratePerQtl >= 0) {
+            setTransportMode('per_qtl');
+            setTransportRatePerQtl(Math.min(500, ratePerQtl));
+          }
+          if (typeof l === 'number' && l >= 0) setLoadingPerQtl(l);
+          if (typeof u === 'number' && u >= 0) setUnloadingPerQtl(u);
+          if (typeof m === 'number' && m >= 0) setMarketFeePercent(Math.min(25, m));
+          return {
+            quantityQtl: typeof q === 'number' && q > 0 ? q : quantityQtl,
+            distanceKm: typeof d === 'number' && d >= 0 ? d : distanceKm,
+            transportRatePerQtl: typeof ratePerQtl === 'number' ? ratePerQtl : transportRatePerQtl,
+          };
         },
       },
       {
         name: 'get_comparison_analytics',
-        description: 'Return current comparison records, best mandi, spread, and 50-quintal net realization.',
+        description: 'Return current comparison records, omitted mandis, spread, and configurable net selling return.',
         inputSchema: { type: 'object', properties: {} },
         annotations: { readOnlyHint: true },
         execute: () => ({
@@ -319,6 +430,7 @@ export const MandiComparison: React.FC = () => {
           selectedMandis,
           analytics,
           transportCalc,
+          omittedMandis: comparison?.omittedMandis || [],
           records: comparison?.records || [],
         }),
       },
@@ -361,11 +473,39 @@ export const MandiComparison: React.FC = () => {
         bestBadge: 'सर्वोत्तम',
         noCommonTitle: 'समान तिथि व किस्म का डेटा उपलब्ध नहीं',
         resetBtn: 'सक्रिय गेहूँ मंडियाँ दिखाएं',
-        estDisclaimer: 'अनुमानित परिवहन व्यय के बाद अंतर; यह गारंटीड लाभ नहीं है।',
+        estDisclaimer: 'अनुमानित बिक्री रिटर्न — गारंटीड लाभ नहीं। नमी, ग्रेड और स्थानीय आढ़त से वास्तविक राशि भिन्न हो सकती है।',
         corridorTitle: 'एपीएमसी मूल्य प्रवाह कॉरिडोर',
         corridorSubtitle: 'चुनी मंडियों से सर्वोत्तम मॉडल भाव मंडी तक का सीधा अंतर',
         zoomSpread: 'अंतर ज़ूम (Zoomed)',
         zeroScale: '₹0 आधार',
+        calcTitle: 'कॉन्फ़िगरेबल बिक्री रिटर्न कैलकुलेटर',
+        calcBadge: 'अनुमानित शुद्ध रिटर्न • गारंटी नहीं',
+        omittedTitle: 'तुलना से बाहर रखी गई मंडियाँ',
+        activeForPrefix: 'सक्रिय मंडियाँ',
+        showActivePrefix: 'केवल सक्रिय दिखाएं',
+        outOfWord: 'में से',
+        grossSpreadSub: (amount: string, qtl: number) => `${qtl.toLocaleString('en-IN')} क्विंटल पर कुल ₹${amount} सकल अंतर`,
+        commonVarietyFallback: 'सामान्य',
+        calc: {
+          qtyLabel: 'उपज की मात्रा (क्विंटल)',
+          priceLabel: 'अनुमानित बिक्री भाव (₹ / क्विंटल)',
+          distLabel: 'परिवहन दूरी (किमी)',
+          rateQtlLabel: 'परिवहन खर्च (₹ / क्विंटल)',
+          rateKmLabel: 'परिवहन खर्च (₹ / किमी)',
+          switchTo: (mode: string) => `${mode} में बदलें`,
+          loadingUnloadingLabel: 'लदाई + उतराई (₹ / क्विंटल)',
+          loadingAria: 'प्रति क्विंटल लदाई खर्च',
+          unloadingAria: 'प्रति क्विंटल उतराई खर्च',
+          feeLabel: 'मंडी शुल्क / आढ़त (%)',
+          grossTitle: '1. सकल बिक्री राशि',
+          expensesTitle: '2. अनुमानित कुल खर्च',
+          netTitle: '3. अनुमानित शुद्ध बिक्री रिटर्न',
+          freightWord: 'भाड़ा',
+          handlingWord: 'मजदूरी',
+          feeWord: 'शुल्क',
+          effectiveWord: 'शुद्ध प्राप्ति',
+          vsLowestWord: 'न्यूनतम मंडी से अंतर',
+        },
       };
     }
     if (language === 'pa') {
@@ -396,11 +536,39 @@ export const MandiComparison: React.FC = () => {
         bestBadge: 'ਸਭ ਤੋਂ ਵੱਧ',
         noCommonTitle: 'ਸਾਂਝੀ ਮਿਤੀ ਤੇ ਕਿਸਮ ਦਾ ਡਾਟਾ ਉਪਲਬਧ ਨਹੀਂ',
         resetBtn: 'ਕਣਕ ਦੀਆਂ ਮੁੱਖ ਮੰਡੀਆਂ ਚੁਣੋ',
-        estDisclaimer: 'ਢੋਆ-ਢੁਆਈ ਤੋਂ ਬਾਅਦ ਅਨੁਮਾਨਿਤ ਫ਼ਰਕ; ਇਹ ਪੱਕੀ ਕਮਾਈ ਨਹੀਂ ਹੈ।',
+        estDisclaimer: 'ਅਨੁਮਾਨਿਤ ਵਿਕਰੀ ਰਿਟਰਨ — ਪੱਕਾ ਮੁਨਾਫ਼ਾ ਨਹੀਂ। ਅਸਲ ਰਕਮ ਨਮੀ, ਗੁਣਵੱਤਾ ਅਤੇ ਮੰਡੀ ਕਟੌਤੀਆਂ ਤੇ ਨਿਰਭਰ ਕਰਦੀ ਹੈ।',
         corridorTitle: 'ਏ.ਪੀ.ਐਮ.ਸੀ. ਕੀਮਤ ਫ਼ਰਕ ਕੋਰੀਡੋਰ',
         corridorSubtitle: 'ਚੁਣੀਆਂ ਮੰਡੀਆਂ ਤੋਂ ਸਿਖਰਲੇ ਮਾਡਲ ਭਾਅ ਤੱਕ ਸਿੱਧਾ ਫ਼ਰਕ',
         zoomSpread: 'ਫ਼ਰਕ ਜ਼ੂਮ',
         zeroScale: '₹0 ਅਧਾਰ',
+        calcTitle: 'ਵਿਕਰੀ ਰਿਟਰਨ ਕੈਲਕੁਲੇਟਰ (ਆਪਣੀ ਮਾਤਰਾ ਤੇ ਖਰਚ ਦਰਜ ਕਰੋ)',
+        calcBadge: 'ਅਨੁਮਾਨਿਤ ਸ਼ੁੱਧ ਰਿਟਰਨ • ਗਾਰੰਟੀ ਨਹੀਂ',
+        omittedTitle: 'ਤੁਲਨਾ ਵਿੱਚੋਂ ਛੱਡੀਆਂ ਮੰਡੀਆਂ',
+        activeForPrefix: 'ਸਰਗਰਮ ਮੰਡੀਆਂ',
+        showActivePrefix: 'ਸਿਰਫ਼ ਸਰਗਰਮ ਵੇਖੋ',
+        outOfWord: 'ਵਿੱਚੋਂ',
+        grossSpreadSub: (amount: string, qtl: number) => `${qtl.toLocaleString('en-IN')} ਕੁਇੰਟਲ ਉੱਤੇ ਕੁੱਲ ₹${amount} ਫ਼ਰਕ`,
+        commonVarietyFallback: 'ਆਮ',
+        calc: {
+          qtyLabel: 'ਫ਼ਸਲ ਦੀ ਮਾਤਰਾ (ਕੁਇੰਟਲ)',
+          priceLabel: 'ਅਨੁਮਾਨਿਤ ਵਿਕਰੀ ਭਾਅ (₹ / ਕੁਇੰਟਲ)',
+          distLabel: 'ਦੂਰੀ (ਕਿ.ਮੀ.)',
+          rateQtlLabel: 'ਕਿਰਾਇਆ (₹ / ਕੁਇੰਟਲ)',
+          rateKmLabel: 'ਕਿਰਾਇਆ (₹ / ਕਿ.ਮੀ.)',
+          switchTo: (mode: string) => `${mode} ਵਿੱਚ ਬਦਲੋ`,
+          loadingUnloadingLabel: 'ਲਦਾਈ + ਉਤਰਾਈ (₹ / ਕੁਇੰਟਲ)',
+          loadingAria: 'ਲਦਾਈ ਖਰਚ ਪ੍ਰਤੀ ਕੁਇੰਟਲ',
+          unloadingAria: 'ਉਤਰਾਈ ਖਰਚ ਪ੍ਰਤੀ ਕੁਇੰਟਲ',
+          feeLabel: 'ਮੰਡੀ ਫੀਸ / ਆੜ੍ਹਤ (%)',
+          grossTitle: '1. ਕੁੱਲ ਵਿਕਰੀ ਰਕਮ',
+          expensesTitle: '2. ਅਨੁਮਾਨਿਤ ਕੁੱਲ ਖਰਚਾ',
+          netTitle: '3. ਅਨੁਮਾਨਿਤ ਸ਼ੁੱਧ ਵਿਕਰੀ ਰਿਟਰਨ',
+          freightWord: 'ਕਿਰਾਇਆ',
+          handlingWord: 'ਮਜ਼ਦੂਰੀ',
+          feeWord: 'ਫੀਸ',
+          effectiveWord: 'ਸ਼ੁੱਧ ਰੇਟ',
+          vsLowestWord: 'ਸਭ ਤੋਂ ਘੱਟ ਮੰਡੀ ਨਾਲੋਂ ਫ਼ਰਕ',
+        },
       };
     }
     return {
@@ -431,11 +599,40 @@ export const MandiComparison: React.FC = () => {
       bestBadge: 'Best Rate',
       noCommonTitle: 'No Common-Date & Variety Data Available',
       resetBtn: 'Load Active Wheat Mandis',
-      estDisclaimer: 'Estimated margin after transport deduction; not guaranteed earnings.',
+      estDisclaimer:
+        'Estimated selling return only. Actual realization varies with moisture, grading, weighment, and local charges; not a guaranteed profit.',
       corridorTitle: 'APMC Price Spread Corridor',
       corridorSubtitle: 'Interactive rate flow from participating markets to highest-realization hub',
       zoomSpread: 'Spread Focus',
       zeroScale: 'Full ₹0 Scale',
+      calcTitle: 'Configurable Selling Return Calculator',
+      calcBadge: 'Estimated Net Return • Non-Guaranteed',
+      omittedTitle: 'Omitted Mandis (Incompatible or Unavailable)',
+      activeForPrefix: 'Active for',
+      showActivePrefix: 'Show Active Only',
+      outOfWord: 'of',
+      grossSpreadSub: (amount: string, qtl: number) => `₹${amount} gross spread across ${qtl.toLocaleString('en-IN')} Qtl`,
+      commonVarietyFallback: 'Common',
+      calc: {
+        qtyLabel: 'Produce Quantity (Qtl)',
+        priceLabel: 'Est. Selling Price (₹ / Qtl)',
+        distLabel: 'Transport Distance (km)',
+        rateQtlLabel: 'Transport Cost (₹ / Qtl)',
+        rateKmLabel: 'Transport Cost (₹ / km)',
+        switchTo: (mode: string) => `Switch to ${mode}`,
+        loadingUnloadingLabel: 'Loading + Unloading (₹ / Qtl)',
+        loadingAria: 'Loading charge per quintal',
+        unloadingAria: 'Unloading charge per quintal',
+        feeLabel: 'Market Charges / Fee (%)',
+        grossTitle: '1. Gross Selling Amount',
+        expensesTitle: '2. Estimated Total Expenses',
+        netTitle: '3. Estimated Net Selling Return',
+        freightWord: 'Freight',
+        handlingWord: 'Handling',
+        feeWord: 'Fee',
+        effectiveWord: 'Effective',
+        vsLowestWord: 'vs lowest mandi gross',
+      },
     };
   }, [language]);
 
@@ -503,8 +700,12 @@ export const MandiComparison: React.FC = () => {
             </div>
           </div>
 
-          {/* Compact 6 popular crops quick-tabs (full 45 crops remain in the selector above) */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
+          {/* Compact popular crops quick-tabs with ScrollableChipRow */}
+          <ScrollableChipRow
+            ariaLabel={t('pickCommodityToCompare')}
+            prevAriaLabel={language === 'hi' ? 'पिछली फसलें देखें' : language === 'pa' ? 'ਪਿਛਲੀਆਂ ਫ਼ਸਲਾਂ ਵੇਖੋ' : 'Previous crops'}
+            nextAriaLabel={language === 'hi' ? 'और फसलें देखें' : language === 'pa' ? 'ਹੋਰ ਫ਼ਸਲਾਂ ਵੇਖੋ' : 'More crops'}
+          >
             {commodities
               .filter((c) => ['WHEAT', 'PADDY', 'MUSTARD', 'COTTON', 'CUMIN', 'ONION'].includes(c.code) || c.code === selectedCommodity)
               .map((c) => {
@@ -524,11 +725,11 @@ export const MandiComparison: React.FC = () => {
                     }`}
                   >
                     <Grains weight="duotone" className={`w-3.5 h-3.5 ${active ? 'text-white' : 'text-saffron'}`} />
-                    <span>{getCommodityName(c.code, c.nameHi || c.nameEn)}</span>
+                    <span>{getCommodityName(c.code, (language === 'hi' ? c.nameHi : language === 'pa' ? c.namePa : c.nameEn) || c.nameEn)}</span>
                   </button>
                 );
               })}
-          </div>
+          </ScrollableChipRow>
         </div>
 
         {/* Step 2: Mandis Selection */}
@@ -543,24 +744,24 @@ export const MandiComparison: React.FC = () => {
                   type="button"
                   data-testid="compare-active-only-toggle"
                   onClick={() => setShowActiveOnly((v) => !v)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
                     showActiveOnly
                       ? 'bg-canopy text-white border-canopy'
                       : 'bg-surface-subtle text-ink-muted border-line hover:text-ink'
                   }`}
                 >
                   {showActiveOnly
-                    ? `Active for ${getCommodityName(selectedCommodity, selectedCommodity)} (${activeRateByMandi.size})`
-                    : `Show Active Only (${activeRateByMandi.size} of ${mandis.length})`}
+                    ? `${ui.activeForPrefix}: ${getCommodityName(selectedCommodity, selectedCommodity)} (${activeRateByMandi.size.toLocaleString('en-IN')})`
+                    : `${ui.showActivePrefix} (${activeRateByMandi.size.toLocaleString('en-IN')} ${ui.outOfWord} ${mandis.length.toLocaleString('en-IN')})`}
                 </button>
               )}
-              <span className="text-[11px] font-mono text-ink-subtle">{ui.chooseLimit}</span>
+              <span className="text-xs font-mono text-ink-muted">{ui.chooseLimit}</span>
             </div>
           </div>
 
           {selectedMandis.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 p-2.5 bg-surface-subtle rounded-xl border border-line">
-              <span className="text-[11px] font-semibold text-ink-muted mr-1">{ui.selectedLabel}</span>
+              <span className="text-xs font-semibold text-ink-muted mr-1">{ui.selectedLabel}</span>
               {selectedMandis.map((code) => {
                 const m = mandis.find((x) => x.code === code);
                 const mName = m ? getMandiName(m.code, m.nameHi || m.nameEn) : code;
@@ -580,7 +781,7 @@ export const MandiComparison: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setSelectedMandis(selectedMandis.slice(0, 2))}
-                  className="text-[11px] text-ink-muted hover:text-ink underline ml-auto cursor-pointer px-1"
+                  className="text-xs text-ink-muted hover:text-ink underline ml-auto cursor-pointer px-1"
                 >
                   {ui.clearAll}
                 </button>
@@ -625,11 +826,11 @@ export const MandiComparison: React.FC = () => {
                     <div className="text-xs truncate font-medium text-ink">
                       {getMandiName(m.code, m.nameHi || m.nameEn)}
                     </div>
-                    <div className="text-[10px] text-ink-muted truncate flex items-center gap-1.5">
-                      <span className="truncate">{m.district}, {m.state}</span>
+                    <div className="text-xs text-ink-muted truncate flex items-center gap-1.5">
+                      <span className="truncate">{m.district}, {localizeStateName(m.state, language)}</span>
                     </div>
                     {liveRate !== undefined && (
-                      <div className="text-[10px] font-mono font-bold text-canopy dark:text-canopy-bright tnum mt-0.5">
+                      <div className="text-xs font-mono font-bold text-canopy dark:text-canopy-bright tnum mt-0.5">
                         ₹{liveRate.toLocaleString('en-IN')}
                       </div>
                     )}
@@ -684,10 +885,7 @@ export const MandiComparison: React.FC = () => {
               numericValue={analytics.spread}
               prefix="₹"
               unit={ui.gainUnit}
-              subtext={t('trolleyNetGainText').replace(
-                '{gain}',
-                (analytics.spread * 50).toLocaleString('en-IN')
-              )}
+              subtext={ui.grossSpreadSub(Math.round(analytics.spread * quantityQtl).toLocaleString('en-IN'), quantityQtl)}
               variant="saffron"
               badge={ui.diffBadge}
               icon={<ArrowsLeftRight weight="duotone" className="w-4 h-4" />}
@@ -698,110 +896,37 @@ export const MandiComparison: React.FC = () => {
               label={ui.comparingLabel}
               value={`${analytics.count}/${selectedMandis.length} ${ui.mandisSuffix}`}
               unit={comparison?.commonVariety ? `${ui.tableHeaders.variety}: ${comparison.commonVariety}` : ''}
-              badge={comparison?.commonDate ? `${comparison.commonDate}` : t('verifiedRecords')}
+              badge={comparison?.commonDate ? formatFarmerRelativeDate(comparison.commonDate, language) : t('verifiedRecords')}
               icon={<Scales weight="duotone" className="w-4 h-4" />}
             />
           </GsapStaggerGrid>
 
-          {/* 50-Quintal Transport Margin Simulator (flattened hairline-divided layout) */}
-          <div className="rounded-2xl border border-line bg-surface p-5 shadow-subtle space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-line">
-              <div className="flex items-center space-x-2">
-                <Truck weight="duotone" className="w-5 h-5 text-canopy dark:text-canopy-bright shrink-0" />
-                <h3 className="font-display font-bold text-sm sm:text-base text-ink">{t('trolleyNetMarginTitle')}</h3>
-              </div>
-              <span className="text-xs font-mono text-ink-muted">
-                {t('trolleyEstimateBadge')}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-0 md:divide-x divide-y md:divide-y-0 divide-line text-xs">
-              <div className="pb-3 md:pb-0 md:pr-5 space-y-1">
-                <span className="text-xs font-medium text-ink-muted block">{t('grossPriceDiff')}</span>
-                <div className="text-xl font-bold text-ink font-mono tnum">
-                  ₹{transportCalc ? transportCalc.grossSpread50Qtl.toLocaleString('en-IN') : 0}
-                </div>
-                <p className="text-xs text-ink-muted leading-relaxed">
-                  {t('trolleySpreadExplainer').replace('{spread}', analytics.spread.toString())}
-                </p>
-              </div>
-
-              <div className="py-3 md:py-0 md:px-5 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-ink-muted">{t('transportAllowance')}</span>
-                  <span className="text-[11px] font-mono text-canopy dark:text-canopy-bright">
-                    {isCustomTransport ? t('userEnteredRate') : t('defaultTransportRate')}
-                  </span>
-                </div>
-                <div className="space-y-2">
-                  <div className="flex items-center space-x-2">
-                    <span className="font-mono font-bold text-ink">₹</span>
-                    <input
-                      type="number"
-                      min="0"
-                      max="500"
-                      data-testid="compare-freight-input"
-                      value={transportRatePerQtl}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        setTransportRatePerQtl(val >= 0 ? val : 0);
-                        setIsCustomTransport(true);
-                      }}
-                      aria-label={t('transportAllowance')}
-                      className="w-24 min-h-[40px] bg-surface-subtle border border-line rounded-xl px-3 py-1.5 font-mono tnum text-sm text-ink focus:outline-none focus:border-canopy-bright"
-                    />
-                    <span className="text-xs text-ink-muted">/ Qtl</span>
-                  </div>
-                  <SegmentedControl
-                    value={String(transportRatePerQtl)}
-                    onChange={(val) => {
-                      const preset = Number(val);
-                      if (!Number.isNaN(preset)) {
-                        setTransportRatePerQtl(preset);
-                        setIsCustomTransport(preset !== 35);
-                      }
-                    }}
-                    label={t('transportAllowance')}
-                    size="sm"
-                    layout="fill"
-                  >
-                    {[25, 35, 50, 75].map((preset) => (
-                      <SegmentedControlItem key={preset} value={String(preset)} label={`₹${preset}`} />
-                    ))}
-                  </SegmentedControl>
-                </div>
-                <p className="text-xs text-ink-muted">
-                  {t('trolleyTotalTransport').replace(
-                    '{cost}',
-                    (transportCalc ? transportCalc.transportTotal : 0).toLocaleString('en-IN')
-                  )}
-                </p>
-              </div>
-
-              <div className="pt-3 md:pt-0 md:pl-5 space-y-1">
-                <span className="text-xs font-medium text-ink-muted block">{t('netEstDifference')}</span>
-                <div
-                  className={`text-xl font-bold font-mono tnum ${
-                    transportCalc && transportCalc.netEstimatedSpread > 0
-                      ? 'text-canopy dark:text-canopy-bright'
-                      : 'text-ink'
-                  }`}
-                >
-                  {transportCalc && transportCalc.netEstimatedSpread > 0 ? '+' : ''}
-                  ₹{transportCalc ? transportCalc.netEstimatedSpread.toLocaleString('en-IN') : 0}
-                </div>
-                <p className="text-xs text-ink-muted leading-relaxed">{ui.estDisclaimer}</p>
-              </div>
-            </div>
-
-            <Banner status="info" collapsible={false} title={ui.advisoryNote} />
-          </div>
+          {/* Omitted Mandis Transparency Notice */}
+          {comparison?.omittedMandis && comparison.omittedMandis.length > 0 && (
+            <section
+              data-testid="compare-omitted-mandis"
+              className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 space-y-2"
+            >
+              <div className="text-xs font-semibold text-ink">{ui.omittedTitle}</div>
+              <ul className="space-y-1 text-xs text-ink-muted">
+                {comparison.omittedMandis.map((om) => (
+                  <li key={om.mandiCode} className="flex flex-wrap items-baseline gap-1.5">
+                    <span className="font-semibold text-ink">{om.mandiName}</span>
+                    <span className="font-mono text-xs">({om.mandiCode})</span>
+                    <span>— {om.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {summaryText && (
             <Banner status="success" collapsible={false} title={ui.advisoryTitle} description={summaryText} />
           )}
 
-          {comparison?.records.some((row) => row.provenanceType === 'DEMO_BENCHMARK' || row.provenanceType === 'SEEDED_BASELINE') && (
+          {comparison?.records.some(
+            (row) => row.provenanceType === 'DEMO_REFERENCE' || row.provenanceType === 'HISTORICAL_VERIFIED'
+          ) && (
             <p className="text-xs text-ink-muted rounded-xl border border-line bg-surface-subtle px-3.5 py-2.5">
               {t('baselinePriceNotice')}
             </p>
@@ -839,7 +964,7 @@ export const MandiComparison: React.FC = () => {
                     <SegmentedControlItem value="zoom" label={ui.zoomSpread} />
                     <SegmentedControlItem value="zero" label={ui.zeroScale} />
                   </SegmentedControl>
-                  <span className="text-xs font-mono text-ink-muted">₹ / Qtl</span>
+                  <span className="text-xs font-mono text-ink-muted">{formatPriceUnit('QUINTAL', language)}</span>
                 </div>
               </div>
 
@@ -922,6 +1047,190 @@ export const MandiComparison: React.FC = () => {
             />
           </section>
         )}
+
+      {/* Configurable Selling Return Calculator (Always Available for Farmer Planning) */}
+      <section
+        data-testid="selling-return-calculator"
+        className="rounded-2xl border border-line bg-surface p-5 shadow-subtle space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-line">
+          <div className="flex items-center space-x-2">
+            <Truck weight="duotone" className="w-5 h-5 text-canopy dark:text-canopy-bright shrink-0" />
+            <h3 className="font-display font-bold text-sm sm:text-base text-ink">{ui.calcTitle}</h3>
+          </div>
+          <span className="text-xs font-mono text-ink-muted">{ui.calcBadge}</span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 text-xs">
+          <div>
+            <label htmlFor="calc-qty-qtl" className="block font-semibold text-ink-muted mb-1">
+              {ui.calc.qtyLabel}
+            </label>
+            <input
+              id="calc-qty-qtl"
+              data-testid="calc-quantity-input"
+              type="number"
+              min="0.5"
+              max="2000"
+              step="0.5"
+              value={quantityQtl}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setQuantityQtl(Number.isFinite(v) && v > 0 ? v : 1);
+              }}
+              className="w-full min-h-[42px] bg-surface-subtle border border-line rounded-xl px-3 py-2 font-mono tnum text-sm text-ink focus:outline-none focus:border-canopy-bright"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="calc-selling-price" className="block font-semibold text-ink-muted mb-1">
+              {ui.calc.priceLabel}
+            </label>
+            <input
+              id="calc-selling-price"
+              data-testid="calc-selling-price-input"
+              type="number"
+              min="0"
+              max="500000"
+              value={effectiveSellingPrice}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setCustomSellingPrice(Number.isFinite(v) && v >= 0 ? v : 0);
+              }}
+              className="w-full min-h-[42px] bg-surface-subtle border border-line rounded-xl px-3 py-2 font-mono tnum text-sm text-ink focus:outline-none focus:border-canopy-bright"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="calc-distance-km" className="block font-semibold text-ink-muted mb-1">
+              {ui.calc.distLabel}
+            </label>
+            <input
+              id="calc-distance-km"
+              data-testid="calc-distance-input"
+              type="number"
+              min="0"
+              max="3000"
+              value={distanceKm}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setDistanceKm(Number.isFinite(v) && v >= 0 ? v : 0);
+              }}
+              className="w-full min-h-[42px] bg-surface-subtle border border-line rounded-xl px-3 py-2 font-mono tnum text-sm text-ink focus:outline-none focus:border-canopy-bright"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label htmlFor="calc-freight-rate" className="font-semibold text-ink-muted">
+                {transportMode === 'per_qtl' ? ui.calc.rateQtlLabel : ui.calc.rateKmLabel}
+              </label>
+              <button
+                type="button"
+                onClick={() => setTransportMode((m) => (m === 'per_qtl' ? 'per_km' : 'per_qtl'))}
+                className="text-xs font-semibold text-canopy dark:text-canopy-bright hover:underline cursor-pointer"
+              >
+                {ui.calc.switchTo(transportMode === 'per_qtl' ? '₹/km' : formatPriceUnit('QUINTAL', language))}
+              </button>
+            </div>
+            <input
+              id="calc-freight-rate"
+              data-testid="compare-freight-input"
+              type="number"
+              min="0"
+              max="1000"
+              value={transportMode === 'per_qtl' ? transportRatePerQtl : transportRatePerKm}
+              onChange={(e) => {
+                const val = Math.max(0, Number(e.target.value) || 0);
+                if (transportMode === 'per_qtl') setTransportRatePerQtl(val);
+                else setTransportRatePerKm(val);
+              }}
+              className="w-full min-h-[42px] bg-surface-subtle border border-line rounded-xl px-3 py-2 font-mono tnum text-sm text-ink focus:outline-none focus:border-canopy-bright"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="calc-loading" className="block font-semibold text-ink-muted mb-1">
+              {ui.calc.loadingUnloadingLabel}
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                id="calc-loading"
+                type="number"
+                min="0"
+                max="200"
+                aria-label={ui.calc.loadingAria}
+                value={loadingPerQtl}
+                onChange={(e) => setLoadingPerQtl(Math.max(0, Number(e.target.value) || 0))}
+                className="w-full min-h-[42px] bg-surface-subtle border border-line rounded-xl px-3 py-2 font-mono tnum text-sm text-ink focus:outline-none focus:border-canopy-bright"
+              />
+              <input
+                type="number"
+                min="0"
+                max="200"
+                aria-label={ui.calc.unloadingAria}
+                value={unloadingPerQtl}
+                onChange={(e) => setUnloadingPerQtl(Math.max(0, Number(e.target.value) || 0))}
+                className="w-full min-h-[42px] bg-surface-subtle border border-line rounded-xl px-3 py-2 font-mono tnum text-sm text-ink focus:outline-none focus:border-canopy-bright"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="calc-market-fee" className="block font-semibold text-ink-muted mb-1">
+              {ui.calc.feeLabel}
+            </label>
+            <input
+              id="calc-market-fee"
+              type="number"
+              min="0"
+              max="25"
+              step="0.5"
+              value={marketFeePercent}
+              onChange={(e) => setMarketFeePercent(Math.max(0, Math.min(25, Number(e.target.value) || 0)))}
+              className="w-full min-h-[42px] bg-surface-subtle border border-line rounded-xl px-3 py-2 font-mono tnum text-sm text-ink focus:outline-none focus:border-canopy-bright"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-0 md:divide-x divide-y md:divide-y-0 divide-line text-xs pt-2 border-t border-line">
+          <div className="pb-3 md:pb-0 md:pr-5 space-y-1">
+            <span className="text-xs font-medium text-ink-muted block">{ui.calc.grossTitle}</span>
+            <div className="text-xl font-bold text-ink font-mono tnum">
+              ₹{transportCalc.grossSellingAmount.toLocaleString('en-IN')}
+            </div>
+            <p className="text-xs text-ink-muted leading-relaxed">
+              {quantityQtl.toLocaleString('en-IN')} {formatPriceUnit('QUINTAL', language, false)} × ₹{transportCalc.estimatedSellingPricePerQtl.toLocaleString('en-IN')}/{formatPriceUnit('QUINTAL', language, false)}
+            </p>
+          </div>
+
+          <div className="py-3 md:py-0 md:px-5 space-y-1">
+            <span className="text-xs font-medium text-ink-muted block">{ui.calc.expensesTitle}</span>
+            <div className="text-xl font-bold text-ink font-mono tnum">
+              ₹{transportCalc.totalEstimatedExpenses.toLocaleString('en-IN')}
+            </div>
+            <p className="text-xs text-ink-muted leading-relaxed">
+              {ui.calc.freightWord} ₹{transportCalc.freightExpense.toLocaleString('en-IN')} · {ui.calc.handlingWord} ₹{transportCalc.handlingExpense.toLocaleString('en-IN')} · {ui.calc.feeWord} ₹{transportCalc.marketChargesExpense.toLocaleString('en-IN')}
+            </p>
+          </div>
+
+          <div className="pt-3 md:pt-0 md:pl-5 space-y-1">
+            <span className="text-xs font-medium text-ink-muted block">{ui.calc.netTitle}</span>
+            <div className="text-xl font-bold font-mono tnum text-canopy dark:text-canopy-bright">
+              ₹{transportCalc.estimatedNetSellingReturn.toLocaleString('en-IN')}
+            </div>
+            <p className="text-xs text-ink-muted leading-relaxed">
+              {ui.calc.effectiveWord} ₹{transportCalc.effectiveNetPerQtl.toLocaleString('en-IN')}/{formatPriceUnit('QUINTAL', language, false)}
+              {transportCalc.estimatedNetDifferenceVsComparison !== null
+                ? ` · ${ui.calc.vsLowestWord}: ${transportCalc.estimatedNetDifferenceVsComparison >= 0 ? '+' : ''}₹${transportCalc.estimatedNetDifferenceVsComparison.toLocaleString('en-IN')}`
+                : ''}
+            </p>
+            <p className="text-xs text-ink-muted leading-relaxed">{ui.estDisclaimer}</p>
+          </div>
+        </div>
+
+        <Banner status="info" collapsible={false} title={ui.advisoryNote} />
+      </section>
     </div>
   );
 };
@@ -933,6 +1242,7 @@ interface CompareLedgerTableProps {
   commonVariety?: string | null;
   ui: {
     bestBadge: string;
+    commonVarietyFallback: string;
     tableHeaders: {
       mandi: string;
       variety: string;
@@ -955,7 +1265,7 @@ const CompareLedgerTable: React.FC<CompareLedgerTableProps> = ({
   ui,
   getMandiName,
 }) => {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const columns: TableColumn<CompareTableRow>[] = useMemo(
     () => [
       {
@@ -982,7 +1292,7 @@ const CompareLedgerTable: React.FC<CompareLedgerTableProps> = ({
         header: ui.tableHeaders.variety,
         width: proportional(1, { minWidth: 100 }),
         renderCell: (r) => (
-          <span className="text-ink-muted">{r.variety || commonVariety || 'Common'}</span>
+          <span className="text-ink-muted">{r.variety || commonVariety || ui.commonVarietyFallback}</span>
         ),
       },
       {
@@ -991,7 +1301,7 @@ const CompareLedgerTable: React.FC<CompareLedgerTableProps> = ({
         width: proportional(1.2, { minWidth: 120 }),
         renderCell: (r) => (
           <span className="text-ink-muted">
-            {r.district}, {r.state}
+            {r.district}, {localizeStateName(r.state, language)}
           </span>
         ),
       },
@@ -1047,11 +1357,13 @@ const CompareLedgerTable: React.FC<CompareLedgerTableProps> = ({
         align: 'center',
         width: proportional(0.95, { minWidth: 100 }),
         renderCell: (r) => (
-          <span className="font-mono tnum text-xs text-ink-muted">{r.priceDate}</span>
+          <span className="text-xs text-ink-muted whitespace-nowrap">
+            {formatFarmerRelativeDate(r.priceDate, language)}
+          </span>
         ),
       },
     ],
-    [bestRecordId, bestModalPrice, commonVariety, ui, getMandiName]
+    [bestRecordId, bestModalPrice, commonVariety, ui, getMandiName, language, t]
   );
 
   return (

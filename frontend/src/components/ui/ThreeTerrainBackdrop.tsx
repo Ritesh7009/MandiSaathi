@@ -34,7 +34,8 @@ export const ThreeTerrainBackdrop: React.FC<ThreeTerrainBackdropProps> = ({
     if (!container) return;
 
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduceMotion) {
+    const isNarrowViewport = window.innerWidth < 768;
+    if (reduceMotion || isNarrowViewport) {
       setFallbackActive(true);
       return;
     }

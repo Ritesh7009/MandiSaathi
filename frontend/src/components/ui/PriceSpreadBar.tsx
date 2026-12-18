@@ -42,11 +42,11 @@ export const PriceSpreadBar: React.FC<PriceSpreadBarProps> = ({
         />
       </div>
 
-      <div className="flex items-center justify-between text-[11px] font-mono text-ink-muted tnum">
+      <div className="flex items-center justify-between text-xs font-mono text-ink-muted tnum">
         <span>₹{minPrice.toLocaleString('en-IN')}</span>
         <span className="font-semibold text-canopy dark:text-canopy-bright">
           ₹{modalPrice.toLocaleString('en-IN')}{' '}
-          <span className="font-normal text-[10px] text-ink-subtle">({unit})</span>
+          <span className="font-normal text-xs text-ink-muted">({unit})</span>
         </span>
         <span>₹{maxPrice.toLocaleString('en-IN')}</span>
       </div>

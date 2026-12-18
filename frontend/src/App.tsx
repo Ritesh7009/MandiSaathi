@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useLayoutEffect } from 'react';
 import { BrowserRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MotionConfig } from 'motion/react';
@@ -21,6 +21,15 @@ import { CropEncyclopedia } from './pages/CropEncyclopedia';
 import { More } from './pages/More';
 
 const NotFound = lazy(() => import('./pages/NotFound').then((m) => ({ default: m.NotFound })));
+const LegalDisclosures = lazy(() =>
+  import('./pages/LegalDisclosures').then((m) => ({ default: m.LegalDisclosures }))
+);
+const ServiceNavigator = lazy(() =>
+  import('./pages/ServiceNavigator').then((m) => ({ default: m.ServiceNavigator }))
+);
+const MyCases = lazy(() =>
+  import('./pages/MyCases').then((m) => ({ default: m.MyCases }))
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -41,6 +50,12 @@ const AppShell: React.FC = () => {
   const { theme, setTheme } = useTheme();
   const { openSpotlight } = useCommandSpotlight();
 
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }, [location.pathname, location.search]);
+
   useWebCmdPage({
     scope: 'global',
     page: 'shell',
@@ -50,14 +65,14 @@ const AppShell: React.FC = () => {
       {
         name: 'navigate_to_page',
         description:
-          'Navigate to any MandiSaathi route (/, /prices, /compare, /crops, /schemes, /complaints, /settings, /more) optionally with query parameters.',
+          'Navigate to any MandiSaathi route (/, /prices, /compare, /crops, /service, /cases, /schemes, /complaints, /settings, /more, /privacy, /terms, /disclosures) optionally with query parameters.',
         inputSchema: {
           type: 'object',
           properties: {
             path: {
               type: 'string',
               description:
-                'Target path, e.g. /, /prices?commodity=WHEAT, /compare?commodity=CUMIN, /crops?season=Rabi, /schemes, /complaints, /settings, /more?tab=offline',
+                'Target path, e.g. /, /prices?commodity=WHEAT, /compare?commodity=CUMIN, /crops?season=Rabi, /service, /cases, /schemes, /complaints, /settings, /privacy, /terms, /disclosures',
             },
           },
           required: ['path'],
@@ -167,6 +182,8 @@ const AppShell: React.FC = () => {
                 <Route path="/prices" element={<PriceIntelligence />} />
                 <Route path="/compare" element={<MandiComparison />} />
                 <Route path="/crops" element={<CropEncyclopedia />} />
+                <Route path="/service" element={<ServiceNavigator />} />
+                <Route path="/cases" element={<MyCases />} />
                 <Route path="/more" element={<More />} />
 
                 {/* Backward-compatible deep links */}
@@ -175,6 +192,9 @@ const AppShell: React.FC = () => {
                 <Route path="/schemes" element={<More defaultTab="schemes" />} />
                 <Route path="/complaints" element={<More defaultTab="complaints" />} />
                 <Route path="/settings" element={<More defaultTab="settings" />} />
+                <Route path="/privacy" element={<LegalDisclosures />} />
+                <Route path="/terms" element={<LegalDisclosures />} />
+                <Route path="/disclosures" element={<LegalDisclosures />} />
 
                 <Route path="*" element={<NotFound />} />
               </Routes>

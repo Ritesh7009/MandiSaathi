@@ -7,14 +7,39 @@
     "frontend"
   ],
   "scripts": {
-    "dev": "node server.ts",
+    "dev": "tsx server.ts",
     "build": "tsc --noEmit -p frontend/tsconfig.json && vite build frontend --config frontend/vite.config.ts",
-    "start": "NODE_ENV=production node server.ts",
-    "lint": "tsc --noEmit -p frontend/tsconfig.json"
+    "start": "NODE_ENV=production tsx server.ts",
+    "lint": "tsc --noEmit -p frontend/tsconfig.json",
+    "test": "vitest run",
+    "test:live": "RUN_LIVE_PROVIDER_TESTS=true vitest run tests/live",
+    "db:generate": "drizzle-kit generate --config=src/db/drizzle.config.ts",
+    "db:migrate": "drizzle-kit migrate --config=src/db/drizzle.config.ts",
+    "db:migrate:check": "node scripts/check-migrations.mjs",
+    "db:push": "drizzle-kit push --config=src/db/drizzle.config.ts"
   },
   "dependencies": {
+    "@google/genai": "^3.11.1",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@types/cookie-parser": "^1.4.10",
+    "@types/pdf-parse": "^1.1.5",
+    "@types/pg": "^8.23.1",
+    "@types/supertest": "^7.2.1",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^18.0.10",
+    "drizzle-kit": "^0.31.11",
+    "drizzle-orm": "^0.45.4",
     "express": "^4.21.2",
-    "multer": "^1.4.5-lts.1"
+    "firebase": "^13.5.1",
+    "firebase-admin": "^14.7.0",
+    "jsdom": "^31.3.0",
+    "multer": "^1.4.5-lts.1",
+    "pdf-parse": "^2.4.5",
+    "pg": "^8.23.1",
+    "supertest": "^7.3.2",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",

@@ -190,7 +190,7 @@ export const AgrarianCommandPalette: React.FC<AgrarianCommandPaletteProps> = ({
         label: t('navMore'),
         auxiliaryData: {
           group: navGroup,
-          subtitle: language === 'hi' ? 'ऑफ़लाइन कैशे, योजना निर्देशिका एवं जानकारी' : 'Service directory & IndexedDB offline inspection',
+          subtitle: language === 'hi' ? 'ऑफ़लाइन सहेजे गए भाव, योजनाएं एवं सेवाएं' : 'Saved offline prices, schemes & services',
           aliases: ['more', 'offline', 'directory', 'cache', 'और'],
           action: 'navigate',
           target: '/more',

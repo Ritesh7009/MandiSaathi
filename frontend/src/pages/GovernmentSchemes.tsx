@@ -15,7 +15,6 @@ import { useWebCmdPage } from '../services/webcmdBridge';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
 import { GsapStaggerGrid } from '../components/ui/MotionPrimitives';
-import { LottieBadge } from '../components/ui/LottieBadge';
 import {
   Bank,
   MagnifyingGlass,
@@ -153,10 +152,10 @@ export const GovernmentSchemes: React.FC = () => {
 
   const officialDisclaimer =
     language === 'hi'
-      ? 'योजना पात्रता और आवेदन लिंक आधिकारिक सरकारी पोर्टल (gov.in / nic.in) से सत्यापित हैं।'
+      ? 'मंडी साथी एक स्वतंत्र सूचना मंच है। योजना की पात्रता और आवेदन आधिकारिक सरकारी पोर्टल (gov.in / nic.in) पर ही पूर्ण किए जाते हैं।'
       : language === 'pa'
-      ? 'ਸਕੀਮ ਦੀ ਯੋਗਤਾ ਅਤੇ ਅਰਜ਼ੀ ਲਿੰਕ ਅਧਿਕਾਰਤ ਸਰਕਾਰੀ ਪੋਰਟਲ (gov.in / nic.in) ਤੋਂ ਪ੍ਰਮਾਣਿਤ ਹਨ।'
-      : 'Scheme eligibility criteria and direct application links are verified against official government portals.';
+      ? 'ਮੰਡੀ ਸਾਥੀ ਇੱਕ ਸੁਤੰਤਰ ਜਾਣਕਾਰੀ ਪਲੇਟਫਾਰਮ ਹੈ। ਸਕੀਮ ਦੀ ਯੋਗਤਾ ਅਤੇ ਅਰਜ਼ੀ ਅਧਿਕਾਰਤ ਸਰਕਾਰੀ ਪੋਰਟਲ (gov.in / nic.in) ਉੱਤੇ ਹੀ ਪੂਰੀ ਕੀਤੀ ਜਾਂਦੀ ਹੈ।'
+      : 'MandiSaathi is an independent informational directory, not a government portal. Applications must be completed on official .gov.in / .nic.in portals.';
 
   useEffect(() => {
     const next = new URLSearchParams(searchParams);
@@ -269,9 +268,9 @@ export const GovernmentSchemes: React.FC = () => {
                   data-testid={`schemes-category-${cat.code || 'ALL'}`}
                   aria-pressed={active}
                   onClick={() => setSelectedCategory(cat.code)}
-                  className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer border ${
+                  className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer border ${
                     active
-                      ? 'bg-canopy text-white border-canopy shadow-subtle'
+                      ? 'bg-canopy text-white border-canopy'
                       : 'bg-surface-subtle text-ink-muted border-line hover:text-ink hover:border-line-strong'
                   }`}
                 >
@@ -294,7 +293,7 @@ export const GovernmentSchemes: React.FC = () => {
       ) : schemes.length === 0 ? (
         <Card padding={6} className="bg-surface">
           <EmptyState
-            icon={<LottieBadge variant="empty" loop className="w-16 h-16" />}
+            icon={<Bank weight="duotone" className="w-10 h-10 text-ink-muted" />}
             title={emptyHeadline}
             description={emptyHint}
             actions={
@@ -320,8 +319,9 @@ export const GovernmentSchemes: React.FC = () => {
             depKey={`${selectedCategory}-${searchTerm}-${schemes.length}`}
             className="space-y-3"
           >
-            {schemes.map((scheme, idx) => {
+            {schemes.map((scheme) => {
               const descLines = parseMultilineItems(getSchemeDescription(scheme));
+              const remainingDescLines = descLines.slice(1);
               const eligibilityLines = parseMultilineItems(getSchemeEligibility(scheme));
               const documentLines = parseMultilineItems(getSchemeDocuments(scheme));
               const stepLines = parseMultilineItems(getSchemeSteps(scheme), true);
@@ -334,15 +334,12 @@ export const GovernmentSchemes: React.FC = () => {
                   data-testid={`scheme-card-${scheme.code}`}
                 >
                   <Collapsible
-                    defaultIsOpen={idx === 0}
+                    defaultIsOpen={false}
                     animatedLayout={animatedLayout}
                     trigger={
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-left pr-2 w-full">
                         <div className="space-y-1 min-w-0">
                           <div className="flex items-baseline gap-2 flex-wrap">
-                            <span className="font-mono tnum text-xs font-semibold text-ink-subtle">
-                              {String(idx + 1).padStart(2, '0')}
-                            </span>
                             <span className="font-display font-semibold text-base text-ink">
                               {getSchemeName(scheme)}
                             </span>
@@ -350,7 +347,7 @@ export const GovernmentSchemes: React.FC = () => {
                               · {categoryLabelMap[scheme.category] || scheme.category}
                             </span>
                           </div>
-                          <p className="text-xs text-ink-muted line-clamp-1">
+                          <p className="text-sm text-ink-muted leading-relaxed">
                             {descLines[0] || getSchemeDescription(scheme)}
                           </p>
                         </div>
@@ -363,19 +360,23 @@ export const GovernmentSchemes: React.FC = () => {
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         {/* Overview & Eligibility */}
                         <div className="space-y-4">
-                          <div className="space-y-1.5">
-                            <h4 className="text-xs font-semibold text-ink flex items-center gap-1.5">
-                              <Bank weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright" />
-                              <span>{overviewHeading}</span>
-                            </h4>
-                            <div className="space-y-1.5 text-xs text-ink-muted leading-relaxed">
-                              {descLines.map((line, i) => (
-                                <p key={i}>{line}</p>
-                              ))}
-                            </div>
-                          </div>
+                          {remainingDescLines.length > 0 && (
+                            <>
+                              <div className="space-y-1.5">
+                                <h4 className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                                  <Bank weight="duotone" className="w-4 h-4 text-canopy dark:text-canopy-bright" />
+                                  <span>{overviewHeading}</span>
+                                </h4>
+                                <div className="space-y-1.5 text-sm text-ink-muted leading-relaxed">
+                                  {remainingDescLines.map((line, i) => (
+                                    <p key={i}>{line}</p>
+                                  ))}
+                                </div>
+                              </div>
 
-                          <Divider />
+                              <Divider />
+                            </>
+                          )}
 
                           <div className="space-y-2">
                             <h4 className="text-xs font-semibold text-canopy dark:text-canopy-bright flex items-center gap-1.5">
