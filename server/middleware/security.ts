@@ -89,16 +89,19 @@ export function sanitizeHeaderString(value: unknown, maxLen = 120): string {
     .slice(0, maxLen);
 }
 
-const ADMIN_EMAILS = new Set(
-  (process.env.ADMIN_EMAILS || '7009allthings@gmail.com')
-    .split(',')
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean),
-);
+function getConfiguredAdminEmails(): Set<string> {
+  return new Set(
+    (process.env.ADMIN_EMAILS || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  );
+}
 
 export function isAdminRequest(req: Request): boolean {
   // Check verified Firebase authenticated admin user
-  if (req.user?.email && ADMIN_EMAILS.has(req.user.email.toLowerCase())) {
+  const adminEmails = getConfiguredAdminEmails();
+  if (req.user?.email && adminEmails.has(req.user.email.toLowerCase())) {
     return true;
   }
   const configured = ENV.ADMIN_API_KEY;

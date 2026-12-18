@@ -1,7 +1,7 @@
 # MandiSaathi PostgreSQL Backup, Migration & Recovery Runbook
 
 ## 1. Canonical Database Engine
-- **Engine**: Cloud SQL PostgreSQL (`turnkey-pipe-6n96h:asia-southeast1:ai-studio-ec9b95e5`, database `mandisaathi`)
+- **Engine**: Cloud SQL PostgreSQL (`<GCP_PROJECT_ID>:<REGION>:<CLOUD_SQL_INSTANCE>`, database `mandisaathi`)
 - **Schema Owner**: Drizzle ORM schema in `src/db/schema.ts` managed via `drizzle-kit` (`src/db/drizzle.config.ts`)
 - **Tables (11)**:
   1. `commodities`

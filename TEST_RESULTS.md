@@ -33,7 +33,7 @@ Unit and API integration tests run offline via Vitest (`VITEST=true`, `SQL_HOST=
 
 ## 3. Live End-to-End Backend & Database Telemetry (`http://127.0.0.1:3000`)
 
-Executed against the live Express server bound to port `3000` with **Cloud SQL PostgreSQL** (`turnkey-pipe-6n96h:asia-southeast1:ai-studio-ec9b95e5`) and upstream integrations:
+Executed against the live Express server bound to port `3000` with **Cloud SQL PostgreSQL** (`<GCP_PROJECT_ID>:<REGION>:<CLOUD_SQL_INSTANCE>`) and upstream integrations:
 
 - **Database Persistence & Sync Status (`GET /api/v1/prices/sync/status`)**:
   - `officialRecordCount`: **`60`** verified `OFFICIAL_INGESTION` market price records persisted in Cloud SQL.

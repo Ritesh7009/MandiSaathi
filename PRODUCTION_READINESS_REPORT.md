@@ -35,7 +35,7 @@ MandiSaathi underwent full-stack production hardening spanning backend architect
 
 1. **Firebase Auth & Google OAuth Provisioning (Completed)**:
    - Public price discovery, voice/text queries, mandi comparison, calculator, weather, schemes, and complaint filing work without signing in.
-   - `firebase-applet-config.json` and Google OAuth (`openid`, `email`, `profile`) are now provisioned for project `turnkey-pipe-6n96h`, enabling Google Sign-In on `/settings` for cross-device authenticated watchlist sync (alongside optional `VITE_FIREBASE_*` + `FIREBASE_PROJECT_ID` overrides).
+   - Firebase Auth and Google OAuth (`openid`, `email`, `profile`) can be provisioned via environment-injected `firebase-applet-config.json` (gitignored) or `VITE_FIREBASE_*` + `FIREBASE_PROJECT_ID` overrides for Google Sign-In on `/settings`.
 2. **Production Secret & Origin Configuration**:
    - Ensure target deployment injects non-empty `DATA_GOV_IN_API_KEY`, `GNANI_API_KEY`, `ADMIN_API_KEY`, `CORS_ALLOWED_ORIGINS`, `ADMIN_EMAILS`, and Cloud SQL credentials (`SQL_HOST` / `INSTANCE_CONNECTION_NAME`, `SQL_USER`, `SQL_PASSWORD`, `SQL_DB_NAME`) per `.env.example`.
 3. **Agmarknet API Quota Monitoring**:
