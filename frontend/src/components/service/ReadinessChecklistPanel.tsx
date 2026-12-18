@@ -7,11 +7,13 @@ import {
   CaretUp,
   PencilSimple,
   BookOpenText,
+  MinusCircle,
 } from '@phosphor-icons/react';
 import { useLanguage } from '../../context/LanguageContext';
 import type {
   ChecklistItemDto,
   IntakeSlotConfig,
+  ReadinessStatus,
   ServiceSessionSnapshot,
   SourceCitationDto,
   WorkflowStage,
@@ -26,11 +28,49 @@ interface ReadinessChecklistPanelProps {
 
 const STAGE_STEPS: Array<{ stage: WorkflowStage; en: string; hi: string; pa: string }> = [
   { stage: 'INTENT_IDENTIFICATION', en: 'Understand Need', hi: 'उद्देश्य पहचान', pa: 'ਲੋੜ ਪਛਾਣ' },
-  { stage: 'INFO_COLLECTION', en: 'Collect Details', hi: 'विवरण संग्रह', pa: 'ਵੇਰਵਾ ਇਕੱਤਰ' },
-  { stage: 'REQUIREMENT_EVALUATION', en: 'Check Rules', hi: 'नियम जांच', pa: 'ਨਿਯਮ ਜਾਂਚ' },
-  { stage: 'USER_CONFIRMATION', en: 'Citizen Review', hi: 'नागरिक पुष्टि', pa: 'ਨਾਗਰਿਕ ਪੁਸ਼ਟੀ' },
-  { stage: 'CASE_FILE_GENERATED', en: 'Case File Ready', hi: 'केस फ़ाइल तैयार', pa: 'ਕੇਸ ਫਾਈਲ ਤਿਆਰ' },
+  { stage: 'INFO_COLLECTION', en: 'Share Details', hi: 'जानकारी दें', pa: 'ਵੇਰਵਾ ਦਿਓ' },
+  { stage: 'REQUIREMENT_EVALUATION', en: 'Check Documents', hi: 'दस्तावेज़ जांच', pa: 'ਦਸਤਾਵੇਜ਼ ਜਾਂਚ' },
+  { stage: 'USER_CONFIRMATION', en: 'Review & Confirm', hi: 'समीक्षा एवं पुष्टि', pa: 'ਸਮੀਖਿਆ ਅਤੇ ਪੁਸ਼ਟੀ' },
+  { stage: 'CASE_FILE_GENERATED', en: 'Summary Ready', hi: 'सारांश तैयार', pa: 'ਸਾਰ ਤਿਆਰ' },
 ];
+
+export function formatFriendlyReadinessLabel(status: ReadinessStatus, lang: string): string {
+  const short = lang.slice(0, 2).toLowerCase();
+  if (status === 'SELF_REPORTED_READY_FOR_SUBMISSION') {
+    return short === 'hi'
+      ? 'केंद्र पर जाने के लिए तैयार (स्व-सूचित)'
+      : short === 'pa'
+      ? 'ਕੇਂਦਰ ਜਾਣ ਲਈ ਤਿਆਰ (ਸਵੈ-ਦੱਸਿਆ)'
+      : 'Ready for center visit (based on your answers)';
+  }
+  if (status === 'ESCALATED_FOR_HUMAN_ASSISTANCE') {
+    return short === 'hi'
+      ? 'मानव सहायता रेफ़रल तैयार'
+      : short === 'pa'
+      ? 'ਮਨੁੱਖੀ ਸਹਾਇਤਾ ਰੈਫਰਲ ਤਿਆਰ'
+      : 'Human helpdesk referral prepared';
+  }
+  if (status === 'REQUIRES_CLARIFICATION_OR_REVIEW') {
+    return short === 'hi'
+      ? 'कुछ जानकारी स्पष्ट करनी आवश्यक है'
+      : short === 'pa'
+      ? 'ਕੁਝ ਜਾਣਕਾਰੀ ਸਪਸ਼ਟ ਕਰਨੀ ਲੋੜੀਂਦੀ ਹੈ'
+      : 'Needs quick clarification';
+  }
+  return short === 'hi'
+    ? 'कुछ विवरण या दस्तावेज़ अभी बाकी हैं'
+    : short === 'pa'
+    ? 'ਕੁਝ ਵੇਰਵੇ ਜਾਂ ਦਸਤਾਵੇਜ਼ ਹਾਲੇ ਬਾਕੀ ਹਨ'
+    : 'Details or documents still needed';
+}
+
+export function formatFriendlyStageStep(stage: WorkflowStage): number {
+  if (stage === 'INTENT_IDENTIFICATION' || stage === 'PATHWAY_SELECTION') return 1;
+  if (stage === 'INFO_COLLECTION') return 2;
+  if (stage === 'REQUIREMENT_EVALUATION' || stage === 'CHECKLIST_GENERATION' || stage === 'MISSING_INFO_RESOLUTION') return 3;
+  if (stage === 'USER_CONFIRMATION' || stage === 'MOCK_REFERRAL_PREP') return 4;
+  return 5;
+}
 
 export const ReadinessChecklistPanel: React.FC<ReadinessChecklistPanelProps> = ({
   session,
@@ -41,6 +81,8 @@ export const ReadinessChecklistPanel: React.FC<ReadinessChecklistPanelProps> = (
   const { language } = useLanguage();
   const [editingSlotKey, setEditingSlotKey] = useState<string | null>(null);
   const [editValue, setEditValue] = useState<string>('');
+  const [factsOpen, setFactsOpen] = useState(true);
+  const [checklistOpen, setChecklistOpen] = useState(true);
   const [citationsOpen, setCitationsOpen] = useState(false);
 
   const summary = session.readinessSummary;
@@ -50,102 +92,99 @@ export const ReadinessChecklistPanel: React.FC<ReadinessChecklistPanelProps> = (
   const copy =
     language === 'hi'
       ? {
-          stageHeading: 'प्रक्रिया चरण',
-          readinessHeading: 'तैयारी और दस्तावेज़ जांच सूची',
-          factsHeading: 'नागरिक द्वारा बताए गए विवरण',
-          factsWarning:
-            'ध्यान दें: कोई विवरण बदलने पर नियमों की पुनः जांच होगी और पिछली पुष्टि रीसेट हो जाएगी।',
-          emptyFacts: 'अभी तक कोई विवरण दर्ज नहीं हुआ है — बोलकर बताएं या नीचे चुनें।',
-          editBtn: 'बदलें',
-          saveBtn: 'अपडेट करें',
+          stageHeading: 'प्रक्रिया की प्रगति',
+          stepOf: (n: number) => `चरण ${n} / 5`,
+          readinessHeading: 'दस्तावेज़ और तैयारी सूची',
+          factsHeading: 'आपकी दी गई जानकारी',
+          factsWarning: 'किसी भी जानकारी को बदलने पर दस्तावेज़ सूची अपने-आप अपडेट हो जाएगी।',
+          emptyFacts: 'अभी तक कोई जानकारी नहीं जोड़ी गई है — ऊपर बोलें या लिखें।',
+          editBtn: 'सुधारें',
+          saveBtn: 'सहेजें',
           cancelBtn: 'रद्द',
-          checklistHeading: 'आवश्यक दस्तावेज़ एवं नियम स्थिति',
-          confirmedReported: 'पुष्ट (नागरिक-सूचित)',
-          awaitingConfirm: 'पुष्टि लंबित (आवेदन में दर्ज)',
-          missingLabel: 'अनुपलब्ध / आवश्यक',
-          clarificationLabel: 'स्पष्टीकरण आवश्यक',
-          notApplicableLabel: 'लागू नहीं',
-          honestScopeTitle: 'स्व-घोषित तैयारी — आधिकारिक सरकारी स्वीकृति नहीं',
-          citationsBtn: 'स्रोत दस्तावेज़ एवं संदर्भ देखें',
-          noCitations: 'अभी तक कोई सत्रीय उद्धरण लॉग नहीं हुआ है।',
-          quickSetPrefix: 'सीधे चुनें:',
+          checklistHeading: 'जरूरी दस्तावेज़ व कारण',
+          availableLabel: 'उपलब्ध (आपने बताया)',
+          stillNeededLabel: 'अभी चाहिए',
+          clarificationLabel: 'स्पष्ट करें',
+          notRequiredLabel: 'आवश्यक नहीं',
+          notRecordedYet: 'अभी बताया नहीं गया',
+          honestScopeTitle: 'यह आपकी बताई जानकारी पर आधारित तैयारी सूची है — आधिकारिक सरकारी स्वीकृति नहीं।',
+          citationsBtn: 'आधिकारिक स्रोत व नियम उद्धरण देखें',
+          noCitations: 'सवाल पूछने या उत्तर भेजने पर संबंधित दस्तावेज़ उद्धरण यहाँ दिखेंगे।',
+          yesLabel: 'हाँ',
+          noLabel: 'नहीं',
         }
       : language === 'pa'
       ? {
-          stageHeading: 'ਪ੍ਰਕਿਰਿਆ ਪੜਾਅ',
-          readinessHeading: 'ਤਿਆਰੀ ਅਤੇ ਦਸਤਾਵੇਜ਼ ਸੂਚੀ',
-          factsHeading: 'ਨਾਗਰਿਕ ਵੱਲੋਂ ਦੱਸੇ ਵੇਰਵੇ',
-          factsWarning: 'ਨੋਟ: ਵੇਰਵਾ ਬਦਲਣ ਤੇ ਨਿਯਮਾਂ ਦੀ ਮੁੜ ਜਾਂਚ ਹੋਵੇਗੀ ਅਤੇ ਪਿਛਲੀ ਪੁਸ਼ਟੀ ਰੀਸੈੱਟ ਹੋਵੇਗੀ।',
-          emptyFacts: 'ਅਜੇ ਕੋਈ ਵੇਰਵਾ ਦਰਜ ਨਹੀਂ ਹੋਇਆ — ਬੋਲ ਕੇ ਦੱਸੋ ਜਾਂ ਹੇਠਾਂ ਚੁਣੋ।',
-          editBtn: 'ਬਦਲੋ',
-          saveBtn: 'ਅੱਪਡੇਟ',
+          stageHeading: 'ਪ੍ਰਕਿਰਿਆ ਦੀ ਤਰੱਕੀ',
+          stepOf: (n: number) => `ਪੜਾਅ ${n} / 5`,
+          readinessHeading: 'ਦਸਤਾਵੇਜ਼ ਅਤੇ ਤਿਆਰੀ ਸੂਚੀ',
+          factsHeading: 'ਤੁਹਾਡੀ ਦਿੱਤੀ ਜਾਣਕਾਰੀ',
+          factsWarning: 'ਕੋਈ ਵੀ ਜਾਣਕਾਰੀ ਬਦਲਣ ਤੇ ਦਸਤਾਵੇਜ਼ ਸੂਚੀ ਆਪਣੇ ਆਪ ਅੱਪਡੇਟ ਹੋਵੇਗੀ।',
+          emptyFacts: 'ਅਜੇ ਕੋਈ ਜਾਣਕਾਰੀ ਦਰਜ ਨਹੀਂ ਹੋਈ — ਉੱਪਰ ਬੋਲੋ ਜਾਂ ਲਿਖੋ।',
+          editBtn: 'ਸੁਧਾਰੋ',
+          saveBtn: 'ਸੰਭਾਲੋ',
           cancelBtn: 'ਰੱਦ',
-          checklistHeading: 'ਦਸਤਾਵੇਜ਼ ਅਤੇ ਨਿਯਮ ਸਥਿਤੀ',
-          confirmedReported: 'ਪੁਸ਼ਟ (ਨਾਗਰਿਕ-ਦੱਸਿਆ)',
-          awaitingConfirm: 'ਪੁਸ਼ਟੀ ਬਾਕੀ',
-          missingLabel: 'ਘਾਟ / ਲੋੜੀਂਦਾ',
-          clarificationLabel: 'ਸਪਸ਼ਟੀਕਰਨ ਲੋੜੀਂਦਾ',
-          notApplicableLabel: 'ਲਾਗੂ ਨਹੀਂ',
-          honestScopeTitle: 'ਸਵੈ-ਘੋਸ਼ਿਤ ਤਿਆਰੀ — ਸਰਕਾਰੀ ਪ੍ਰਵਾਨਗੀ ਨਹੀਂ',
-          citationsBtn: 'ਸਰੋਤ ਦਸਤਾਵੇਜ਼ ਅਤੇ ਹਵਾਲੇ ਵੇਖੋ',
-          noCitations: 'ਅਜੇ ਕੋਈ ਹਵਾਲਾ ਦਰਜ ਨਹੀਂ ਹੋਇਆ।',
-          quickSetPrefix: 'ਸਿੱਧਾ ਚੁਣੋ:',
+          checklistHeading: 'ਲੋੜੀਂਦੇ ਦਸਤਾਵੇਜ਼ ਅਤੇ ਕਾਰਨ',
+          availableLabel: 'ਉਪਲਬਧ (ਤੁਸੀਂ ਦੱਸਿਆ)',
+          stillNeededLabel: 'ਹਾਲੇ ਚਾਹੀਦਾ ਹੈ',
+          clarificationLabel: 'ਸਪਸ਼ਟ ਕਰੋ',
+          notRequiredLabel: 'ਲੋੜੀਂਦਾ ਨਹੀਂ',
+          notRecordedYet: 'ਹਾਲੇ ਦੱਸਿਆ ਨਹੀਂ ਗਿਆ',
+          honestScopeTitle: 'ਇਹ ਤੁਹਾਡੇ ਦੱਸੇ ਵੇਰਵਿਆਂ ਤੇ ਆਧਾਰਿਤ ਤਿਆਰੀ ਸੂਚੀ ਹੈ — ਸਰਕਾਰੀ ਪ੍ਰਵਾਨਗੀ ਨਹੀਂ।',
+          citationsBtn: 'ਸਰੋਤ ਦਸਤਾਵੇਜ਼ ਅਤੇ ਨਿਯਮ ਵੇਖੋ',
+          noCitations: 'ਗੱਲਬਾਤ ਸ਼ੁਰੂ ਕਰਨ ਤੇ ਸਬੰਧਤ ਦਸਤਾਵੇਜ਼ ਹਵਾਲੇ ਇੱਥੇ ਦਿਸਣਗੇ।',
+          yesLabel: 'ਹਾਂ',
+          noLabel: 'ਨਹੀਂ',
         }
       : {
-          stageHeading: 'Journey Progress',
-          readinessHeading: 'Readiness & Document Checklist',
-          factsHeading: 'Citizen-Reported Details',
-          factsWarning:
-            'Editing any fact triggers deterministic rule re-evaluation and resets prior confirmation.',
-          emptyFacts: 'No details recorded yet — speak, type, or use quick selectors below.',
+          stageHeading: 'Your Progress',
+          stepOf: (n: number) => `Step ${n} of 5`,
+          readinessHeading: 'Document & Readiness Checklist',
+          factsHeading: 'Details You Shared',
+          factsWarning: 'Updating any detail automatically recalculates what documents you need.',
+          emptyFacts: 'No details recorded yet — answer the question on the left by voice or text.',
           editBtn: 'Edit',
           saveBtn: 'Save',
           cancelBtn: 'Cancel',
-          checklistHeading: 'Document & Eligibility Checklist',
-          confirmedReported: 'Confirmed (Citizen-Reported)',
-          awaitingConfirm: 'Awaiting Citizen Confirmation',
-          missingLabel: 'Missing Required Item',
-          clarificationLabel: 'Needs Clarification',
-          notApplicableLabel: 'Not Applicable',
-          honestScopeTitle: 'Self-reported preparation summary — not official government verification',
-          citationsBtn: 'Source Documents & Grounded Passages',
-          noCitations: 'Send or confirm a message to inspect grounded document citations.',
-          quickSetPrefix: 'Set directly:',
+          checklistHeading: 'Required Documents & Why They Matter',
+          availableLabel: 'Available',
+          stillNeededLabel: 'Still needed',
+          clarificationLabel: 'Needs clarification',
+          notRequiredLabel: 'Not required',
+          notRecordedYet: 'Not shared yet',
+          honestScopeTitle: 'Preparation summary based on your answers — not an official government approval.',
+          citationsBtn: 'View Official Source Passages',
+          noCitations: 'Send a message or question to view exact source passages.',
+          yesLabel: 'Yes',
+          noLabel: 'No',
         };
 
   const statusMeta = (item: ChecklistItemDto) => {
-    if (item.evidenceCategory === 'CONFIRMED_CONVERSATIONAL') {
+    if (item.status === 'PROVIDED') {
       return {
-        label: copy.confirmedReported,
-        cls: 'text-canopy dark:text-canopy-bright',
+        label: copy.availableLabel,
+        cls: 'text-canopy dark:text-canopy-bright bg-canopy-soft/80 border-canopy/25',
         Icon: CheckCircle,
-      };
-    }
-    if (item.evidenceCategory === 'CITIZEN_REPORTED' && item.status === 'PROVIDED') {
-      return {
-        label: copy.awaitingConfirm,
-        cls: 'text-canopy dark:text-canopy-bright',
-        Icon: Clock,
       };
     }
     if (item.status === 'NEEDS_CLARIFICATION' || item.evidenceCategory === 'UNRESOLVED') {
       return {
         label: copy.clarificationLabel,
-        cls: 'text-saffron-text',
+        cls: 'text-saffron-text bg-saffron-soft border-saffron/30',
         Icon: Warning,
       };
     }
     if (item.status === 'NOT_APPLICABLE') {
       return {
-        label: copy.notApplicableLabel,
-        cls: 'text-ink-muted',
-        Icon: Clock,
+        label: copy.notRequiredLabel,
+        cls: 'text-ink-muted bg-surface-subtle border-line',
+        Icon: MinusCircle,
       };
     }
     return {
-      label: copy.missingLabel,
-      cls: 'text-danger',
-      Icon: Warning,
+      label: copy.stillNeededLabel,
+      cls: 'text-danger bg-danger-soft border-danger/25',
+      Icon: Clock,
     };
   };
 
@@ -169,32 +208,48 @@ export const ReadinessChecklistPanel: React.FC<ReadinessChecklistPanelProps> = (
     }
   };
 
-  const stageLabel = (item: typeof STAGE_STEPS[number]) =>
+  const formatFactValue = (val: string | number | boolean): string => {
+    if (typeof val === 'boolean') return val ? copy.yesLabel : copy.noLabel;
+    if (val === 'OWNER') {
+      return language === 'hi' ? 'अपनी ज़मीन (मालिक)' : language === 'pa' ? 'ਆਪਣੀ ਜ਼ਮੀਨ (ਮਾਲਕ)' : 'Own land';
+    }
+    if (val === 'TENANT_LEASE') {
+      return language === 'hi' ? 'ठेके / पट्टे की ज़मीन' : language === 'pa' ? 'ਠੇਕੇ / ਪੱਟੇ ਦੀ ਜ਼ਮੀਨ' : 'Leased / tenant land';
+    }
+    return String(val);
+  };
+
+  const stepNumber = formatFriendlyStageStep(session.currentStage);
+  const stageLabel = (item: (typeof STAGE_STEPS)[number]) =>
     language === 'hi' ? item.hi : language === 'pa' ? item.pa : item.en;
 
   const readinessHeadline =
     language === 'hi' ? summary.readinessScopeNoteHi : summary.readinessScopeNoteEn;
+  const friendlyStatus = formatFriendlyReadinessLabel(summary.readinessStatus, language);
 
   return (
-    <div className="space-y-5" data-testid="readiness-checklist-panel">
-      {/* Workflow Stepper */}
+    <div className="space-y-4" data-testid="readiness-checklist-panel">
+      {/* Friendly Step Progress */}
       <section className="rounded-2xl border border-line bg-surface p-4 space-y-3 shadow-subtle">
-        <div className="flex items-center justify-between gap-2 text-xs text-ink-muted">
+        <div className="flex items-center justify-between gap-2 text-xs">
           <span className="font-semibold text-ink">{copy.stageHeading}</span>
-          <span className="font-mono tnum">
-            {session.currentStage} · v{session.version}
+          <span className="font-medium text-canopy dark:text-canopy-bright tnum">
+            {copy.stepOf(stepNumber)}
           </span>
         </div>
 
         <ol className="grid grid-cols-2 sm:grid-cols-5 gap-2">
           {STAGE_STEPS.map((step, idx) => {
-            const isCurrent = session.currentStage === step.stage;
+            const isCurrent = stepNumber === idx + 1;
+            const isDone = stepNumber > idx + 1;
             return (
               <li
                 key={step.stage}
                 className={`rounded-xl px-2.5 py-2 border text-xs transition-colors ${
                   isCurrent
                     ? 'border-canopy bg-canopy-soft text-canopy dark:text-canopy-bright font-semibold'
+                    : isDone
+                    ? 'border-canopy/30 bg-surface-subtle text-ink'
                     : 'border-line bg-surface-subtle/50 text-ink-muted'
                 }`}
               >
@@ -206,127 +261,178 @@ export const ReadinessChecklistPanel: React.FC<ReadinessChecklistPanelProps> = (
         </ol>
       </section>
 
-      {/* Honest Readiness Summary */}
+      {/* Honest Readiness & Document Checklist */}
       <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5 space-y-4 shadow-subtle">
         <div className="space-y-1.5 border-b border-line pb-3">
-          <h2 className="font-display font-semibold text-base text-ink">
-            {copy.readinessHeading}
-          </h2>
-          <p className="text-xs font-medium text-saffron-text">
-            {copy.honestScopeTitle} · {summary.readinessStatus}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display font-semibold text-base text-ink">
+              {copy.readinessHeading}
+            </h2>
+            <span className="text-xs font-semibold text-canopy dark:text-canopy-bright">
+              {friendlyStatus}
+            </span>
+          </div>
+          <p className="text-xs text-saffron-text font-medium">{copy.honestScopeTitle}</p>
           <p className="text-xs text-ink-muted leading-relaxed">{readinessHeadline}</p>
         </div>
 
-        {/* Collected Facts + Inline Edit / Deterministic Form Fallback */}
-        <div className="space-y-2.5">
-          <div className="space-y-0.5">
-            <h3 className="text-sm font-semibold text-ink">{copy.factsHeading}</h3>
-            <p className="text-xs text-ink-muted">{copy.factsWarning}</p>
-          </div>
+        {/* Collapsible Details Shared */}
+        <div className="space-y-2">
+          <button
+            type="button"
+            aria-expanded={factsOpen}
+            onClick={() => setFactsOpen((v) => !v)}
+            className="w-full min-h-[44px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-subtle border border-line text-xs sm:text-sm font-semibold text-ink cursor-pointer"
+          >
+            <span>{copy.factsHeading}</span>
+            {factsOpen ? <CaretUp weight="bold" className="w-4 h-4" /> : <CaretDown weight="bold" className="w-4 h-4" />}
+          </button>
 
-          {intakeSlots.length === 0 ? (
-            <p className="text-xs text-ink-muted">{copy.emptyFacts}</p>
-          ) : (
-            <div className="divide-y divide-line border border-line rounded-xl overflow-hidden bg-canvas/40">
-              {intakeSlots.map((slot) => {
-                const fact = session.collectedFacts[slot.slotKey];
-                const isEditing = editingSlotKey === slot.slotKey;
-                const slotLabel =
-                  language === 'hi'
-                    ? slot.labelHi
-                    : language === 'pa' && slot.labelPa
-                    ? slot.labelPa
-                    : slot.labelEn;
+          {factsOpen && (
+            <div className="space-y-2 pt-1">
+              <p className="text-xs text-ink-muted">{copy.factsWarning}</p>
+              {intakeSlots.length === 0 ? (
+                <p className="text-xs text-ink-muted">{copy.emptyFacts}</p>
+              ) : (
+                <div className="divide-y divide-line border border-line rounded-xl overflow-hidden bg-canvas/40">
+                  {intakeSlots.map((slot) => {
+                    const fact = session.collectedFacts[slot.slotKey];
+                    const isEditing = editingSlotKey === slot.slotKey;
+                    const slotLabel =
+                      language === 'hi'
+                        ? slot.labelHi
+                        : language === 'pa' && slot.labelPa
+                        ? slot.labelPa
+                        : slot.labelEn;
 
-                return (
-                  <div key={slot.slotKey} className="p-3 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-ink">{slotLabel}</div>
-                        <div className="text-xs text-ink-muted mt-0.5">
-                          {fact ? (
-                            <>
-                              <span className="font-medium text-ink">{String(fact.value)}</span>
-                              <span aria-hidden="true"> · </span>
-                              <span>
-                                {fact.provenance === 'CONFIRMED_CONVERSATIONAL'
-                                  ? copy.confirmedReported
-                                  : copy.awaitingConfirm}
-                              </span>
-                            </>
-                          ) : (
-                            <span>{copy.missingLabel}</span>
+                    return (
+                      <div key={slot.slotKey} className="p-3 space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-ink">{slotLabel}</div>
+                            <div className="text-xs text-ink-muted mt-0.5">
+                              {fact ? (
+                                <span className="font-semibold text-ink">{formatFactValue(fact.value)}</span>
+                              ) : (
+                                <span>{copy.notRecordedYet}</span>
+                              )}
+                            </div>
+                          </div>
+
+                          {!isEditing && (
+                            <button
+                              type="button"
+                              data-testid={`edit-fact-${slot.slotKey}`}
+                              onClick={() => openEditor(slot, fact?.value)}
+                              className="min-h-[44px] px-3 py-1 rounded-lg border border-line hover:border-canopy/50 bg-surface text-xs font-medium text-ink inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+                            >
+                              <PencilSimple weight="bold" className="w-3.5 h-3.5" />
+                              <span>{copy.editBtn}</span>
+                            </button>
                           )}
                         </div>
-                      </div>
 
-                      {!isEditing && (
-                        <button
-                          type="button"
-                          data-testid={`edit-fact-${slot.slotKey}`}
-                          onClick={() => openEditor(slot, fact?.value)}
-                          className="min-h-[36px] px-2.5 py-1 rounded-lg border border-line hover:border-canopy/50 bg-surface text-xs font-medium text-ink inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
-                        >
-                          <PencilSimple weight="bold" className="w-3.5 h-3.5" />
-                          <span>{copy.editBtn}</span>
-                        </button>
-                      )}
-                    </div>
+                        {isEditing && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {slot.valueType === 'boolean' ? (
+                              <select
+                                aria-label={slotLabel}
+                                value={editValue || 'true'}
+                                onChange={(e) => setEditValue(e.target.value)}
+                                className="min-h-[44px] rounded-lg border border-line-strong bg-surface px-3 text-xs text-ink"
+                              >
+                                <option value="true">{copy.yesLabel}</option>
+                                <option value="false">{copy.noLabel}</option>
+                              </select>
+                            ) : slot.valueType === 'enum' && slot.enumValues?.length ? (
+                              <select
+                                aria-label={slotLabel}
+                                value={editValue || slot.enumValues[0]}
+                                onChange={(e) => setEditValue(e.target.value)}
+                                className="min-h-[44px] rounded-lg border border-line-strong bg-surface px-3 text-xs text-ink"
+                              >
+                                {slot.enumValues.map((val) => (
+                                  <option key={val} value={val}>
+                                    {formatFactValue(val)}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                type={slot.valueType === 'number' ? 'number' : 'text'}
+                                aria-label={slotLabel}
+                                value={editValue}
+                                onChange={(e) => setEditValue(e.target.value)}
+                                className="min-h-[44px] flex-1 min-w-[140px] rounded-lg border border-line-strong bg-surface px-3 text-xs text-ink"
+                              />
+                            )}
 
-                    {isEditing && (
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
-                        {slot.valueType === 'boolean' ? (
-                          <select
-                            aria-label={slotLabel}
-                            value={editValue || 'true'}
-                            onChange={(e) => setEditValue(e.target.value)}
-                            className="min-h-[40px] rounded-lg border border-line-strong bg-surface px-2.5 text-xs text-ink"
-                          >
-                            <option value="true">{language === 'hi' ? 'हाँ (Yes)' : 'Yes (true)'}</option>
-                            <option value="false">{language === 'hi' ? 'नहीं (No)' : 'No (false)'}</option>
-                          </select>
-                        ) : slot.valueType === 'enum' && slot.enumValues?.length ? (
-                          <select
-                            aria-label={slotLabel}
-                            value={editValue || slot.enumValues[0]}
-                            onChange={(e) => setEditValue(e.target.value)}
-                            className="min-h-[40px] rounded-lg border border-line-strong bg-surface px-2.5 text-xs text-ink"
-                          >
-                            {slot.enumValues.map((val) => (
-                              <option key={val} value={val}>
-                                {val}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <input
-                            type={slot.valueType === 'number' ? 'number' : 'text'}
-                            aria-label={slotLabel}
-                            value={editValue}
-                            onChange={(e) => setEditValue(e.target.value)}
-                            className="min-h-[40px] flex-1 min-w-[140px] rounded-lg border border-line-strong bg-surface px-2.5 text-xs text-ink"
-                          />
+                            <button
+                              type="button"
+                              data-testid={`save-fact-${slot.slotKey}`}
+                              disabled={isSubmitting}
+                              onClick={() => void submitEdit(slot)}
+                              className="min-h-[44px] px-4 rounded-lg bg-canopy text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              {copy.saveBtn}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingSlotKey(null)}
+                              className="min-h-[44px] px-3 rounded-lg border border-line bg-surface-subtle text-xs text-ink cursor-pointer"
+                            >
+                              {copy.cancelBtn}
+                            </button>
+                          </div>
                         )}
-
-                        <button
-                          type="button"
-                          data-testid={`save-fact-${slot.slotKey}`}
-                          disabled={isSubmitting}
-                          onClick={() => void submitEdit(slot)}
-                          className="min-h-[40px] px-3 rounded-lg bg-canopy text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-                        >
-                          {copy.saveBtn}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEditingSlotKey(null)}
-                          className="min-h-[40px] px-3 rounded-lg border border-line bg-surface-subtle text-xs text-ink cursor-pointer"
-                        >
-                          {copy.cancelBtn}
-                        </button>
                       </div>
-                    )}
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Collapsible Checklist Items with Plain-Language Explanation */}
+        <div className="space-y-2 pt-1">
+          <button
+            type="button"
+            data-testid="toggle-checklist-section"
+            aria-expanded={checklistOpen}
+            onClick={() => setChecklistOpen((v) => !v)}
+            className="w-full min-h-[44px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-subtle border border-line text-xs sm:text-sm font-semibold text-ink cursor-pointer"
+          >
+            <span>
+              {copy.checklistHeading} ({summary.checklist.length})
+            </span>
+            {checklistOpen ? <CaretUp weight="bold" className="w-4 h-4" /> : <CaretDown weight="bold" className="w-4 h-4" />}
+          </button>
+
+          {checklistOpen && (
+            <div className="divide-y divide-line border border-line rounded-xl overflow-hidden">
+              {summary.checklist.map((item) => {
+                const meta = statusMeta(item);
+                const Icon = meta.Icon;
+                const title =
+                  language === 'hi' ? item.titleHi : language === 'pa' && item.titlePa ? item.titlePa : item.titleEn;
+                const guidance = language === 'hi' ? item.guidanceHi : item.guidanceEn;
+                return (
+                  <div
+                    key={item.docCode}
+                    data-testid={`checklist-item-${item.docCode}`}
+                    className="p-3 bg-surface space-y-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="font-medium text-xs sm:text-sm text-ink">{title}</div>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-xs font-semibold shrink-0 ${meta.cls}`}
+                      >
+                        <Icon weight="duotone" className="w-3.5 h-3.5 shrink-0" />
+                        <span>{meta.label}</span>
+                      </span>
+                    </div>
+                    <p className="text-xs text-ink-muted leading-relaxed">{guidance}</p>
                   </div>
                 );
               })}
@@ -334,39 +440,7 @@ export const ReadinessChecklistPanel: React.FC<ReadinessChecklistPanelProps> = (
           )}
         </div>
 
-        {/* Checklist Items */}
-        <div className="space-y-2.5 pt-2">
-          <h3 className="text-sm font-semibold text-ink">{copy.checklistHeading}</h3>
-          <div className="divide-y divide-line border border-line rounded-xl overflow-hidden">
-            {summary.checklist.map((item) => {
-              const meta = statusMeta(item);
-              const Icon = meta.Icon;
-              const title = language === 'hi' ? item.titleHi : language === 'pa' && item.titlePa ? item.titlePa : item.titleEn;
-              const guidance = language === 'hi' ? item.guidanceHi : item.guidanceEn;
-              return (
-                <div
-                  key={item.docCode}
-                  data-testid={`checklist-item-${item.docCode}`}
-                  className="p-3 bg-surface space-y-1"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="font-medium text-xs sm:text-sm text-ink">{title}</div>
-                    <div className={`inline-flex items-center gap-1 text-xs font-semibold shrink-0 ${meta.cls}`}>
-                      <Icon weight="duotone" className="w-4 h-4 shrink-0" />
-                      <span>{meta.label}</span>
-                    </div>
-                  </div>
-                  <p className="text-xs text-ink-muted leading-relaxed">{guidance}</p>
-                  <p className="text-[11px] font-mono text-ink-subtle">
-                    {item.requirementType} · {item.sourceId} · {item.pageOrSection}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Source Citations Drawer */}
+        {/* Collapsible Source Citations Drawer */}
         <div className="border-t border-line pt-3">
           <button
             type="button"
@@ -399,8 +473,8 @@ export const ReadinessChecklistPanel: React.FC<ReadinessChecklistPanelProps> = (
                     className="rounded-xl border border-line bg-canvas/50 p-3 space-y-1 text-xs"
                   >
                     <div className="font-semibold text-ink">{c.documentTitle}</div>
-                    <div className="font-mono text-[11px] text-ink-muted">
-                      {c.sourceId} · v{c.version} · {c.pageOrSection} · {c.packScope}
+                    <div className="text-[11px] text-ink-muted">
+                      {c.sourceId} · {c.pageOrSection}
                     </div>
                     <p className="text-ink-muted leading-relaxed">{c.relevantText}</p>
                   </div>

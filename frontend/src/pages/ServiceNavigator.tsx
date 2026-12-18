@@ -53,8 +53,6 @@ export const ServiceNavigator: React.FC = () => {
     patchFacts,
     confirmAndGenerateCaseFile,
     escalateSession,
-    revokeCurrentSession,
-    deleteCurrentSession,
     saveOfflineDraft,
     discardOfflineDraft,
     applyOfflineDraftToComposer,
@@ -81,10 +79,10 @@ export const ServiceNavigator: React.FC = () => {
           disabledBody:
             'प्रशासक द्वारा SERVICE_NAVIGATOR_ENABLED चालू होने पर यह सुविधा उपलब्ध होगी। मंडी भाव और कृषि सेवाएं सामान्य रूप से सक्रिय हैं।',
           backHome: 'मंडी होम पर लौटें',
-          demoBannerTitle: 'केवल विकास डेमो (DEVELOPMENT DEMO ONLY)',
+          demoBannerTitle: 'परीक्षण डेमो मार्गदर्शक (गैर-आधिकारिक)',
           demoBannerDesc:
-            'यह प्रारंभिक परीक्षण यात्रा है। आधिकारिक EY Techathon 7.0 आयोजक सेवा पैक आने पर इसे बिना कोड बदले अपलोड किया जाएगा।',
-          selectJourney: 'सेवा यात्रा चुनें',
+            'यह प्रारंभिक परीक्षण सेवा यात्रा है। आधिकारिक EY Techathon 7.0 आयोजक सेवा पैक आने पर इसे बिना कोड बदले अपलोड किया जाएगा।',
+          selectJourney: 'सेवा चुनें',
           startSessionBtn: 'नया सहायता सत्र शुरू करें',
           newSessionBtn: 'नया सत्र',
           noJourneys:
@@ -97,12 +95,15 @@ export const ServiceNavigator: React.FC = () => {
           micPermissionDenied: 'माइक्रोफ़ोन की अनुमति बंद है — कृपया ब्राउज़र सेटिंग में अनुमति दें या नीचे टाइप करें।',
           composerPlaceholder: 'उदाहरण: मेरी दो हेक्टेयर ज़मीन है, आधार और बैंक खाता जुड़ा है...',
           sendBtn: 'भेजें',
-          nextSuggestedPrompt: 'अगला सुझावित प्रश्न:',
+          nextSuggestedPrompt: 'अगला प्रश्न:',
           disclaimerDefault:
             'यह एक सहायक मार्गदर्शक है, आधिकारिक सरकारी पोर्टल या पात्रता निर्णय प्राधिकारी नहीं।',
           offlineNotice:
-            'इंटरनेट उपलब्ध नहीं है। लाइव वॉइस/चैट के लिए ऑनलाइन आएं या नीचे ऑफ़लाइन ड्राफ़्ट सहेजें।',
+            'इंटरनेट उपलब्ध नहीं है। लाइव वॉइस/चैट के लिए ऑनलाइन आएं या नीचे ऑफ़लाइन नोट सहेजें।',
           myCasesLink: 'मेरे सहेजे गए मामले',
+          speakerVoice: 'आप (आवाज़ से)',
+          speakerTyped: 'आप (लिखकर)',
+          demoOptionTag: 'डेमो',
         }
       : language === 'pa'
       ? {
@@ -113,10 +114,10 @@ export const ServiceNavigator: React.FC = () => {
           disabledBody:
             'ਪ੍ਰਸ਼ਾਸਕ ਵੱਲੋਂ SERVICE_NAVIGATOR_ENABLED ਚਾਲੂ ਕਰਨ ਤੇ ਇਹ ਸੇਵਾ ਉਪਲਬਧ ਹੋਵੇਗੀ। ਮੰਡੀ ਭਾਅ ਆਮ ਵਾਂਗ ਕੰਮ ਕਰ ਰਹੇ ਹਨ।',
           backHome: 'ਮੰਡੀ ਹੋਮ ਤੇ ਵਾਪਸ ਜਾਓ',
-          demoBannerTitle: 'ਕੇਵਲ ਵਿਕਾਸ ਡੈਮੋ (DEVELOPMENT DEMO ONLY)',
+          demoBannerTitle: 'ਟੈਸਟਿੰਗ ਡੈਮੋ ਮਾਰਗਦਰਸ਼ਕ',
           demoBannerDesc:
             'ਇਹ ਸਿਰਫ਼ ਟੈਸਟਿੰਗ ਸੇਵਾ ਯਾਤਰਾ ਹੈ। ਅਧਿਕਾਰਤ ਆਯੋਜਕ ਸੇਵਾ ਪੈਕ ਆਉਣ ਤੇ ਇਸਨੂੰ ਅਪਲੋਡ ਕੀਤਾ ਜਾਵੇਗਾ।',
-          selectJourney: 'ਸੇਵਾ ਯਾਤਰਾ ਚੁਣੋ',
+          selectJourney: 'ਸੇਵਾ ਚੁਣੋ',
           startSessionBtn: 'ਨਵਾਂ ਸਹਾਇਤਾ ਸੈਸ਼ਨ ਸ਼ੁਰੂ ਕਰੋ',
           newSessionBtn: 'ਨਵਾਂ ਸੈਸ਼ਨ',
           noJourneys: 'ਹਾਲੇ ਕੋਈ ਪ੍ਰਕਾਸ਼ਿਤ ਸੇਵਾ ਯਾਤਰਾ ਉਪਲਬਧ ਨਹੀਂ ਹੈ।',
@@ -134,37 +135,43 @@ export const ServiceNavigator: React.FC = () => {
           offlineNotice:
             'ਇੰਟਰਨੈੱਟ ਉਪਲਬਧ ਨਹੀਂ ਹੈ। ਲਾਈਵ ਗੱਲਬਾਤ ਲਈ ਆਨਲਾਈਨ ਆਓ ਜਾਂ ਡਰਾਫਟ ਸੰਭਾਲੋ।',
           myCasesLink: 'ਮੇਰੇ ਕੇਸ ਵੇਖੋ',
+          speakerVoice: 'ਤੁਸੀਂ (ਆਵਾਜ਼)',
+          speakerTyped: 'ਤੁਸੀਂ (ਲਿਖਤ)',
+          demoOptionTag: 'ਡੈਮੋ',
         }
       : {
           pageTitle: 'Citizen Service Navigator',
           pageSubtitle:
-            'Explain your need by voice or text to build a grounded document checklist, review gaps, and prepare an honest case dossier.',
+            'Explain your need by voice or text to build a grounded document checklist, check what is missing, and prepare a center-ready summary.',
           disabledTitle: 'Citizen Service Navigator is Currently Disabled',
           disabledBody:
             'The feature flag SERVICE_NAVIGATOR_ENABLED is disabled on this environment. All existing mandi price and farmer tools remain active.',
           backHome: 'Back to Mandi Home',
-          demoBannerTitle: 'DEVELOPMENT DEMO ONLY',
+          demoBannerTitle: 'Preview Demonstration Journey',
           demoBannerDesc:
-            'This is an internal development demonstration journey (not an official organizer pack). When the official EY Techathon 7.0 Citizen Service Journey arrives, it replaces this pack cleanly via admin ingestion.',
-          selectJourney: 'Select Citizen Service Journey',
-          startSessionBtn: 'Start Navigation Session',
+            'This is an internal preview journey. When the official EY Techathon 7.0 organizer service pack is published, it replaces this preview automatically.',
+          selectJourney: 'Choose a Public Service',
+          startSessionBtn: 'Start Guided Help',
           newSessionBtn: 'New Session',
           noJourneys:
-            'No published citizen service journeys are active yet. Upload an organizer pack or enable the dev demo journey.',
+            'No published citizen service journeys are active yet. Upload an organizer pack or enable the preview journey.',
           conversationHeading: 'Guided Conversation',
-          emptyChatPrompt: 'Tap the microphone to speak or type your details below.',
+          emptyChatPrompt: 'Tap Speak Answer or type your situation below to begin.',
           micStart: 'Speak Answer',
           micStop: 'Stop Recording',
-          micTranscribing: 'Transcribing speech...',
-          micPermissionDenied: 'Microphone permission denied — please allow mic access or type below.',
-          composerPlaceholder: 'Example: I have 2 hectares land, Aadhaar linked and active bank account...',
+          micTranscribing: 'Writing down your speech...',
+          micPermissionDenied: 'Microphone permission is blocked — please allow mic access in your browser or type below.',
+          composerPlaceholder: 'Example: I have 2 hectares in Punjab, Aadhaar linked and bank account active...',
           sendBtn: 'Send',
-          nextSuggestedPrompt: 'Suggested next question:',
+          nextSuggestedPrompt: 'Next Question:',
           disclaimerDefault:
-            'Independent preparation assistant — not an official government authority or portal.',
+            'Independent preparation helper — not an official government portal or approval authority.',
           offlineNotice:
-            'You are currently offline. Live voice/chat submission is paused, but you can save local notes below.',
+            'You are currently offline. Live voice/chat replies are paused, but you can save local notes below.',
           myCasesLink: 'My Saved Cases',
+          speakerVoice: 'You (Voice)',
+          speakerTyped: 'You (Typed)',
+          demoOptionTag: 'Preview',
         };
 
   if (capabilities.isLoading) {
@@ -193,6 +200,14 @@ export const ServiceNavigator: React.FC = () => {
   const activeJourney = journeys.find(
     (j) => j.journeyCode === (session?.journeyCode || selectedJourneyCode),
   );
+  const friendlyJourneyTitle = activeJourney
+    ? language === 'hi'
+      ? activeJourney.titleHi
+      : language === 'pa' && activeJourney.titlePa
+      ? activeJourney.titlePa
+      : activeJourney.titleEn
+    : copy.conversationHeading;
+
   const showDemoBanner =
     session?.packScope === 'DEVELOPMENT_DEMO' || activeJourney?.packScope === 'DEVELOPMENT_DEMO';
 
@@ -205,7 +220,7 @@ export const ServiceNavigator: React.FC = () => {
     : null;
 
   return (
-    <div className="space-y-5 pb-8" data-testid="service-navigator-page">
+    <div className="space-y-5 pb-10" data-testid="service-navigator-page">
       {/* Page Header */}
       <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-line pb-4">
         <div className="space-y-1.5 max-w-3xl">
@@ -283,7 +298,7 @@ export const ServiceNavigator: React.FC = () => {
           <button
             type="button"
             onClick={() => setLastError(null)}
-            className="text-xs font-semibold underline shrink-0 cursor-pointer"
+            className="min-h-[32px] px-2 text-xs font-semibold underline shrink-0 cursor-pointer"
           >
             Dismiss
           </button>
@@ -317,7 +332,7 @@ export const ServiceNavigator: React.FC = () => {
                   data-testid="journey-select"
                   value={selectedJourneyCode}
                   onChange={(e) => setSelectedJourneyCode(e.target.value)}
-                  className="w-full min-h-[46px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                  className="w-full min-h-[48px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
                 >
                   {journeys.map((j) => {
                     const label =
@@ -328,7 +343,7 @@ export const ServiceNavigator: React.FC = () => {
                         : j.titleEn;
                     return (
                       <option key={`${j.journeyCode}:${j.version}`} value={j.journeyCode}>
-                        {label} (v{j.version} · {j.packScope})
+                        {j.packScope === 'DEVELOPMENT_DEMO' ? `${label} (${copy.demoOptionTag})` : label}
                       </option>
                     );
                   })}
@@ -346,7 +361,7 @@ export const ServiceNavigator: React.FC = () => {
                 data-testid="create-session-btn"
                 disabled={!selectedJourneyCode || !isOnline}
                 onClick={() => void startNewSession(selectedJourneyCode)}
-                className="min-h-[48px] px-6 py-2.5 rounded-xl bg-canopy hover:brightness-110 text-white text-sm font-semibold transition-all cursor-pointer disabled:opacity-50"
+                className="min-h-[48px] w-full sm:w-auto px-6 py-2.5 rounded-xl bg-canopy hover:brightness-110 text-white text-sm font-semibold transition-all cursor-pointer disabled:opacity-50"
               >
                 {copy.startSessionBtn}
               </button>
@@ -358,18 +373,13 @@ export const ServiceNavigator: React.FC = () => {
       {/* Active Two-Column Navigation Workspace */}
       {session && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* Left Column: Conversation + Mandatory Voice Draft Confirmation + Composer */}
+          {/* Left Column: Conversation + Progressive 1-Question Focus + Thumb-Zone Composer */}
           <div className="lg:col-span-7 flex flex-col gap-4">
             <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5 flex-1 flex flex-col gap-4 shadow-subtle">
               <div className="border-b border-line pb-3 space-y-1">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-display font-semibold text-base text-ink">
-                    {copy.conversationHeading}
-                  </h2>
-                  <span className="font-mono text-xs text-ink-muted">
-                    {session.journeyCode} · pack {session.knowledgePackVersion}
-                  </span>
-                </div>
+                <h2 className="font-display font-semibold text-base sm:text-lg text-ink">
+                  {friendlyJourneyTitle}
+                </h2>
                 <p className="text-xs text-ink-muted">
                   {language === 'hi' ? session.disclaimerHi : session.disclaimer || copy.disclaimerDefault}
                 </p>
@@ -378,7 +388,8 @@ export const ServiceNavigator: React.FC = () => {
               {/* Conversation Turns */}
               <div
                 data-testid="conversation-turns-list"
-                className="space-y-3 min-h-[220px] max-h-[520px] overflow-y-auto pr-1"
+                aria-live="polite"
+                className="space-y-3 min-h-[200px] max-h-[480px] overflow-y-auto pr-1"
               >
                 {session.turns.length === 0 ? (
                   <div className="rounded-xl border border-line bg-canvas/50 p-4 text-sm text-ink-muted">
@@ -388,11 +399,8 @@ export const ServiceNavigator: React.FC = () => {
                   session.turns.map((turn) => (
                     <div key={turn.turnNumber} className="space-y-2">
                       <div className="rounded-xl bg-canopy-soft/75 border border-line p-3 text-sm text-ink ml-auto max-w-[92%]">
-                        <div className="text-[11px] font-mono text-ink-muted mb-1">
-                          Turn {turn.turnNumber} · {turn.inputMode}
-                          {typeof turn.providerConfidence === 'number'
-                            ? ` · ${Math.round(turn.providerConfidence * 100)}%`
-                            : ''}
+                        <div className="text-[11px] font-medium text-ink-muted mb-1">
+                          {turn.inputMode.startsWith('VOICE') ? copy.speakerVoice : copy.speakerTyped}
                         </div>
                         <p className="whitespace-pre-wrap">{turn.redactedUserText}</p>
                       </div>
@@ -400,11 +408,11 @@ export const ServiceNavigator: React.FC = () => {
                       <div className="rounded-xl bg-surface-subtle border border-line p-3.5 text-sm text-ink mr-auto max-w-[95%] space-y-1.5">
                         <p className="whitespace-pre-wrap leading-relaxed">{turn.assistantMessage}</p>
                         {turn.citations.length > 0 && (
-                          <div className="text-[11px] font-mono text-ink-muted pt-1 border-t border-line">
+                          <div className="text-[11px] text-ink-muted pt-1.5 border-t border-line">
                             {turn.citations
                               .slice(0, 2)
-                              .map((c) => `${c.documentTitle} (${c.pageOrSection})`)
-                              .join(' · ')}
+                              .map((c) => `${c.documentTitle} · ${c.pageOrSection}`)
+                              .join(' | ')}
                           </div>
                         )}
                       </div>
@@ -413,13 +421,16 @@ export const ServiceNavigator: React.FC = () => {
                 )}
               </div>
 
-              {/* Suggested Next Question */}
+              {/* Progressive 1-Question Focus Prompt */}
               {nextPromptText && (
-                <div className="rounded-xl border border-line bg-canvas/70 px-3.5 py-2.5 text-xs space-y-0.5">
-                  <span className="font-semibold text-canopy dark:text-canopy-bright">
+                <div
+                  data-testid="active-next-question"
+                  className="rounded-xl border-2 border-canopy/30 bg-canopy-soft/45 px-4 py-3 text-sm space-y-0.5"
+                >
+                  <span className="text-xs font-semibold text-canopy dark:text-canopy-bright block">
                     {copy.nextSuggestedPrompt}
                   </span>
-                  <p className="text-ink">{nextPromptText}</p>
+                  <p className="font-medium text-ink leading-snug">{nextPromptText}</p>
                 </div>
               )}
 
@@ -440,7 +451,7 @@ export const ServiceNavigator: React.FC = () => {
                 <p className="text-xs text-danger font-medium">{copy.micPermissionDenied}</p>
               )}
 
-              {/* Voice + Text Composer */}
+              {/* Thumb-Zone Voice + Text Composer */}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -452,6 +463,7 @@ export const ServiceNavigator: React.FC = () => {
                   <input
                     type="text"
                     data-testid="service-text-input"
+                    aria-label={copy.composerPlaceholder}
                     value={composerText}
                     onChange={(e) => setComposerText(e.target.value)}
                     placeholder={copy.composerPlaceholder}
@@ -502,7 +514,7 @@ export const ServiceNavigator: React.FC = () => {
             </section>
           </div>
 
-          {/* Right Column: Honest Checklist + Citations + Case File + Draft & Privacy */}
+          {/* Right Column: Friendly Checklist + Citations + Prepared Summary & Draft */}
           <div className="lg:col-span-5 flex flex-col gap-5">
             <ReadinessChecklistPanel
               session={session}
@@ -522,8 +534,6 @@ export const ServiceNavigator: React.FC = () => {
               composerText={composerText}
               onGenerateCaseFile={confirmAndGenerateCaseFile}
               onEscalate={escalateSession}
-              onRevokeSession={revokeCurrentSession}
-              onDeleteSession={deleteCurrentSession}
               onSaveOfflineDraft={saveOfflineDraft}
               onApplyOfflineDraft={applyOfflineDraftToComposer}
               onDiscardOfflineDraft={discardOfflineDraft}

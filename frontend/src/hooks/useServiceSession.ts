@@ -366,7 +366,7 @@ export function useServiceSession(featureEnabled: boolean) {
           language,
           expectedVersion: session.version,
           confirmedByUser: true,
-          providerConfidence: options?.fromVoiceDraft ? pendingVoiceDraft?.providerConfidence ?? null : null,
+          draftId: options?.fromVoiceDraft ? pendingVoiceDraft?.draftId ?? null : null,
           generateTts: options?.generateTts ?? Boolean(options?.fromVoiceDraft),
         });
         setSession(res.snapshot);

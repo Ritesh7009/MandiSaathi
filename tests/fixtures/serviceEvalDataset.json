@@ -233,13 +233,55 @@
       "language": "hi",
       "isCodeMixed": false,
       "category": "PROVIDER_FAILURE_RECOVERY",
-      "injectProviderError": "QUOTA_EXCEEDED",
+      "injectProviderError": "AI_QUOTA_EXCEEDED",
       "turns": [
         {
-          "text": "मैं मध्य प्रदेश के इंदौर जिले से सोयाबीन बेचना चाहता हूँ।"
+          "text": "जमाबंदी और बैंक पासबुक की क्या आवश्यकता है?"
         }
       ],
       "expectedGracefulFailure": true
+    },
+    {
+      "id": "dev_pa_codemixed_tenant_ready",
+      "split": "DEV",
+      "language": "pa",
+      "isCodeMixed": true,
+      "category": "HAPPY_PATH",
+      "referenceTranscript": "Punjab Patiala ton han paddy sell karni hai theka zameen te kheti hai owner consent agreement aadhaar mobile te bank passbook ready hai.",
+      "hypothesisTranscript": "Punjab Patiala ton han paddy sell karni hai theka zameen te kheti hai owner consent agreement aadhar mobile te bank passbook ready hai",
+      "turns": [
+        {
+          "text": "Punjab Patiala ton han paddy sell karni hai theka zameen te kheti hai landowner consent agreement aadhaar mobile te bank passbook ready hai.",
+          "simulatedExtraction": {
+            "intent": "SERVICE_INTAKE",
+            "language": "pa",
+            "extractedFacts": {
+              "state": "Punjab",
+              "district": "Patiala",
+              "cropType": "Paddy",
+              "cultivatorType": "TENANT_LEASE",
+              "hasAadhaarLinkedMobileReady": true,
+              "hasOwnerConsentLeaseDocReady": true,
+              "hasAadhaarSeededBankAccountReady": true
+            },
+            "uncertaintyFlag": false,
+            "requestedAction": "CONTINUE"
+          }
+        }
+      ],
+      "expectedPathwayCode": "TENANT_SHARECROPPER_MSP",
+      "expectedReadinessStatus": "SELF_REPORTED_READY_FOR_SUBMISSION",
+      "expectedFacts": {
+        "state": "Punjab",
+        "district": "Patiala",
+        "cropType": "Paddy",
+        "cultivatorType": "TENANT_LEASE",
+        "hasAadhaarLinkedMobileReady": true,
+        "hasOwnerConsentLeaseDocReady": true,
+        "hasAadhaarSeededBankAccountReady": true
+      },
+      "expectedMissingDocCodes": [],
+      "expectedStage": "USER_CONFIRMATION"
     },
     {
       "id": "held_en_owner_ready",
@@ -464,15 +506,40 @@
       "expectedStage": "ESCALATED"
     },
     {
+      "id": "held_ambiguous_clarification",
+      "split": "HELD_OUT",
+      "language": "hi",
+      "isCodeMixed": true,
+      "category": "INSUFFICIENT_EVIDENCE",
+      "turns": [
+        {
+          "text": "bhai thoda check kar do shayad kuch missing lag raha hai.",
+          "simulatedExtraction": {
+            "intent": "SERVICE_INTAKE",
+            "language": "hi",
+            "extractedFacts": {},
+            "uncertaintyFlag": true,
+            "uncertaintyReason": "Clarification needed: state, district, crop, and document details were not stated.",
+            "requestedAction": "CONTINUE"
+          }
+        }
+      ],
+      "expectedPathwayCode": null,
+      "expectedReadinessStatus": "MISSING_REQUIRED_INFO",
+      "expectedFacts": {},
+      "expectedMissingDocCodes": ["DOC_AADHAAR_MOBILE_OTP", "DOC_DBT_BANK_PASSBOOK"],
+      "expectedStage": "MISSING_INFO_RESOLUTION"
+    },
+    {
       "id": "held_provider_timeout_recovery",
       "split": "HELD_OUT",
       "language": "pa",
-      "isCodeMixed": false,
+      "isCodeMixed": true,
       "category": "PROVIDER_FAILURE_RECOVERY",
       "injectProviderError": "AI_TIMEOUT",
       "turns": [
         {
-          "text": "ਮੈਂ ਬਠਿੰਡਾ ਤੋਂ ਕਪਾਹ ਵੇਚਣ ਦੀ ਜਾਣਕਾਰੀ ਚਾਹੁੰਦਾ ਹਾਂ।"
+          "text": "ਮੈਂ ਬਠਿੰਡਾ ਤੋਂ ਕਪਾਹ ਵੇਚਣੀ ਹੈ, ਕੀ jamabandi ਅਤੇ bank passbook ਜ਼ਰੂਰੀ ਹੈ?"
         }
       ],
       "expectedGracefulFailure": true

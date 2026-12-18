@@ -97,7 +97,7 @@ export const serviceApi = {
       language: string;
       expectedVersion: number;
       confirmedByUser: boolean;
-      providerConfidence?: number | null;
+      draftId?: string | null;
       generateTts?: boolean;
     },
   ): Promise<{
@@ -148,6 +148,7 @@ export const serviceApi = {
     serviceFetch(`/api/v1/service/sessions/${encodeURIComponent(sessionPublicId)}/escalate`, {
       method: 'POST',
       isMutation: true,
+      idempotencyKey: newIdempotencyKey(),
       body: JSON.stringify({ reason, citizenNote, expectedVersion }),
     }),
 

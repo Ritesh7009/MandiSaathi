@@ -24,6 +24,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Drizzle Migration Safety Audit
+        run: npm run db:migrate:check
+
       - name: Server & Shared TypeScript Typecheck
         run: npx tsc --noEmit -p tsconfig.json
 

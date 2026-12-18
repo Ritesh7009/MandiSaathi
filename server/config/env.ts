@@ -50,7 +50,19 @@ export const ENV = {
     return process.env.GEMINI_EMBEDDING_MODEL?.trim() || '';
   },
   get GEMINI_TIMEOUT_MS() {
-    return Math.max(3000, Number(process.env.GEMINI_TIMEOUT_MS || 15000));
+    return Math.max(3000, Number(process.env.GEMINI_TIMEOUT_MS || 30000));
+  },
+  get GEMINI_DAILY_MAX_REQUESTS() {
+    const val = Number(process.env.GEMINI_DAILY_MAX_REQUESTS ?? 400);
+    return Number.isFinite(val) && val > 0 ? Math.floor(val) : 400;
+  },
+  get GEMINI_DAILY_MAX_TOKENS() {
+    const val = Number(process.env.GEMINI_DAILY_MAX_TOKENS ?? 250000);
+    return Number.isFinite(val) && val > 0 ? Math.floor(val) : 250000;
+  },
+  get GEMINI_RESPONSE_CACHE_TTL_MS() {
+    const val = Number(process.env.GEMINI_RESPONSE_CACHE_TTL_MS ?? 3600000);
+    return Number.isFinite(val) && val >= 0 ? Math.floor(val) : 3600000;
   },
   get SERVICE_NAVIGATOR_ENABLED() {
     return process.env.SERVICE_NAVIGATOR_ENABLED?.trim().toLowerCase() === 'true';

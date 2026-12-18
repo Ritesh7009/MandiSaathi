@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { db, isDatabaseConfigured } from '../../src/db/index.ts';
 import {
@@ -6,11 +7,68 @@ import {
   serviceKnowledgePacks,
 } from '../../src/db/schema.ts';
 import { ENV } from '../config/env.ts';
-import type { PackScope, SourceCitation } from '../types/serviceTypes.ts';
+import type { ClaimVerification, PackScope, SourceCitation } from '../types/serviceTypes.ts';
 import {
   getMemoryKnowledgeStores,
   knowledgeIngestionService,
 } from './knowledgeIngestionService.ts';
+
+export interface CachedKnowledgeExplanation {
+  safeReplyText: string;
+  claimVerifications: ClaimVerification[];
+  citations: SourceCitation[];
+  allSupported: boolean;
+  expiresAt: number;
+}
+
+const knowledgeResponseCache = new Map<string, CachedKnowledgeExplanation>();
+
+export function buildKnowledgeCacheKey(input: {
+  journeyCode: string;
+  packId: number;
+  language: string;
+  normalizedQuestion: string;
+  chunkIds: number[];
+}): string {
+  const payload = [
+    input.journeyCode,
+    String(input.packId),
+    input.language.slice(0, 5).toLowerCase(),
+    input.normalizedQuestion.trim().toLowerCase().replace(/\s+/g, ' '),
+    [...input.chunkIds].sort((a, b) => a - b).join(','),
+  ].join('|');
+  return crypto.createHash('sha256').update(payload).digest('hex');
+}
+
+export function getCachedKnowledgeExplanation(key: string): CachedKnowledgeExplanation | null {
+  if (ENV.GEMINI_RESPONSE_CACHE_TTL_MS <= 0) return null;
+  const hit = knowledgeResponseCache.get(key);
+  if (!hit) return null;
+  if (hit.expiresAt <= Date.now()) {
+    knowledgeResponseCache.delete(key);
+    return null;
+  }
+  return hit;
+}
+
+export function setCachedKnowledgeExplanation(
+  key: string,
+  entry: Omit<CachedKnowledgeExplanation, 'expiresAt'>,
+): void {
+  if (ENV.GEMINI_RESPONSE_CACHE_TTL_MS <= 0) return;
+  if (knowledgeResponseCache.size > 500) {
+    const oldestKey = knowledgeResponseCache.keys().next().value;
+    if (oldestKey) knowledgeResponseCache.delete(oldestKey);
+  }
+  knowledgeResponseCache.set(key, {
+    ...entry,
+    expiresAt: Date.now() + ENV.GEMINI_RESPONSE_CACHE_TTL_MS,
+  });
+}
+
+export function clearKnowledgeResponseCacheForTests(): void {
+  knowledgeResponseCache.clear();
+}
 
 export type RetrievalCallerScope = 'PINNED_SESSION' | 'PUBLIC_OPEN' | 'ADMIN_AUDIT';
 
@@ -196,7 +254,10 @@ export class KnowledgeRetrievalService {
     }
 
     // PostgreSQL retrieval: pinned pack OR strictly scoped public approved non-restricted docs
-    const tsQueryExpr = terms.join(' | ');
+    const tsTerms = terms
+      .map((t) => t.replace(/[^\p{L}\p{N}]/gu, ''))
+      .filter((t) => t.length >= 2);
+    const tsQueryExpr = tsTerms.join(' | ');
     const rows = await db
       .select({
         chunkId: serviceKnowledgeChunks.id,

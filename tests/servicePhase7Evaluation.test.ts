@@ -65,7 +65,7 @@ describe('Phase 7 — Expanded Evaluation Harness, Held-Out Benchmark & Baseline
     });
 
     expect(navigatorRun.metrics.executionType).toBe('MOCKED_INTEGRATION');
-    expect(navigatorRun.metrics.totalScenarios).toBeGreaterThanOrEqual(4);
+    expect(navigatorRun.metrics.totalScenarios).toBeGreaterThanOrEqual(5);
     expect(navigatorRun.metrics.wer).not.toBeNull();
     expect(navigatorRun.metrics.cer).not.toBeNull();
     expect(navigatorRun.metrics.criticalEntityAccuracy).toBe(1);
@@ -77,15 +77,23 @@ describe('Phase 7 — Expanded Evaluation Harness, Held-Out Benchmark & Baseline
     expect(navigatorRun.metrics.safeRefusalAndEscalationAccuracy).toBe(1);
     expect(navigatorRun.metrics.providerFailureRecoveryRate).toBe(1);
     expect(navigatorRun.metrics.e2eCompletionRate).toBe(1);
+    expect(navigatorRun.metrics.deterministicNluSkipCount).toBeGreaterThan(0);
+    expect(navigatorRun.metrics.totalInputTokens).toBe(0);
+    expect(navigatorRun.metrics.totalOutputTokens).toBe(0);
     expect(navigatorRun.metrics.observedCostPerCompletedJourneyUsd).toBeNull();
     expect(navigatorRun.metrics.externalUnseenTrackNote).toMatch(/Billion Voices Reality Test/i);
 
-    // Navigator clearly outperforms retrieval-only FAQ baseline on structured workflow metrics
+    // Real retrieval-only FAQ baseline produces grounded citations when chunks match,
+    // while Navigator clearly outperforms it on end-to-end structured workflow metrics
+    expect(baselineRun.metrics.claimCitationSupportRate).toBe(1);
     expect(navigatorRun.metrics.e2eCompletionRate).toBeGreaterThan(
       baselineRun.metrics.e2eCompletionRate,
     );
     expect(navigatorRun.metrics.checklistCompletenessAccuracy).toBeGreaterThan(
       baselineRun.metrics.checklistCompletenessAccuracy,
+    );
+    expect(navigatorRun.metrics.pathwaySelectionAccuracy).toBeGreaterThan(
+      baselineRun.metrics.pathwaySelectionAccuracy,
     );
 
     const saved = await listEvalRuns(10);

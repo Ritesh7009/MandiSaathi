@@ -10,6 +10,7 @@ import { users as usersTable } from '../src/db/schema.ts';
 import { optionalAuth, requireAuth } from '../src/middleware/auth.ts';
 import { createServiceRouter } from './routes/serviceRoutes.ts';
 import { ENV } from './config/env.ts';
+import { getGeminiBudgetStatus } from './integrations/geminiClient.ts';
 import {
   LANGUAGE_SUPPORT_MATRIX,
   isGnaniConfigured,
@@ -117,6 +118,8 @@ export function createApp() {
           enabled: ENV.SERVICE_NAVIGATOR_ENABLED,
           allowDevDemoJourney: ENV.SERVICE_ALLOW_DEV_DEMO_JOURNEY,
           geminiNluConfigured: Boolean(ENV.GEMINI_API_KEY && ENV.GEMINI_NLU_MODEL),
+          deterministicNluFallbackReady: true,
+          aiBudget: getGeminiBudgetStatus(),
         },
       },
     });
@@ -709,6 +712,28 @@ export function createApp() {
       return next();
     });
   }
+
+  // Global sanitized JSON error handler (never leaks raw stack traces)
+  app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) {
+      return next(err);
+    }
+    if (err instanceof multer.MulterError) {
+      return res
+        .status(400)
+        .json(buildApiError(400, 'UPLOAD_ERROR', err.message || 'Invalid uploaded file.', req.path));
+    }
+    const errObj = err as { type?: string; status?: number; message?: string };
+    if (errObj?.type === 'entity.parse.failed') {
+      return res
+        .status(400)
+        .json(buildApiError(400, 'INVALID_JSON', 'Malformed JSON request payload.', req.path));
+    }
+    const status = typeof errObj?.status === 'number' && errObj.status >= 400 ? errObj.status : 500;
+    return res
+      .status(status)
+      .json(buildApiError(status, 'INTERNAL_ERROR', 'Unexpected server error while processing request.', req.path));
+  });
 
   return app;
 }

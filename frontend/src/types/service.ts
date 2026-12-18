@@ -170,6 +170,7 @@ export interface ServiceSessionSnapshot {
 }
 
 export interface VoiceDraftDto {
+  draftId: string;
   transcript: string;
   hadPiiRedactions: boolean;
   redactionCategories: string[];

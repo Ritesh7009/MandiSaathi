@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'motion/react';
 import {
@@ -23,6 +23,7 @@ import {
   X,
   ArrowCounterClockwise,
   WarningCircle,
+  ClipboardText,
 } from '@phosphor-icons/react';
 
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
@@ -937,6 +938,50 @@ export const Home: React.FC = () => {
             </div>
           </div>
         </div>
+      </section>
+
+      {/* Voice-First Public Service Navigator Entry Banner */}
+      <section
+        data-testid="home-service-navigator-entry"
+        className="rounded-3xl border border-canopy/30 bg-surface p-4 sm:p-5 shadow-subtle flex flex-col md:flex-row md:items-center justify-between gap-4"
+      >
+        <div className="flex items-start gap-3.5 max-w-3xl">
+          <div className="w-11 h-11 rounded-2xl bg-canopy-soft border border-canopy/20 flex items-center justify-center shrink-0">
+            <ClipboardText weight="duotone" className="w-6 h-6 text-canopy dark:text-canopy-bright" />
+          </div>
+          <div className="space-y-1">
+            <h2 className="font-display font-bold text-base sm:text-lg text-ink leading-snug">
+              {language === 'hi'
+                ? 'सरकारी सेवा व दस्तावेज़ तैयारी मार्गदर्शक (बोलकर पूछें)'
+                : language === 'pa'
+                ? 'ਸਰਕਾਰੀ ਸੇਵਾ ਅਤੇ ਦਸਤਾਵੇਜ਼ ਤਿਆਰੀ ਮਾਰਗਦਰਸ਼ਕ'
+                : 'Voice-First Citizen Service & Document Navigator'}
+            </h2>
+            <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
+              {language === 'hi'
+                ? 'अपनी भाषा में बोलकर जानें कि किस दस्तावेज़ की आवश्यकता है, क्या अधूरा है, और अधिकृत केंद्र के लिए तैयारी फ़ाइल तैयार करें।'
+                : language === 'pa'
+                ? 'ਆਪਣੀ ਬੋਲੀ ਵਿੱਚ ਬੋਲ ਕੇ ਜਾਣੋ ਕਿ ਕਿਹੜੇ ਦਸਤਾਵੇਜ਼ ਚਾਹੀਦੇ ਹਨ, ਕੀ ਬਾਕੀ ਹੈ, ਅਤੇ ਕੇਂਦਰ ਲਈ ਤਿਆਰੀ ਫਾਈਲ ਬਣਾਓ।'
+                : 'Speak or type your need in Hindi, Punjabi, or English to get a personalized document checklist, gap review, and printable center-ready summary.'}
+            </p>
+          </div>
+        </div>
+
+        <Link
+          to="/service"
+          data-testid="home-open-service-navigator-link"
+          className="min-h-[48px] px-5 py-2.5 rounded-2xl bg-canopy hover:brightness-110 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0 whitespace-nowrap transition-all"
+        >
+          <Microphone weight="fill" className="w-4 h-4 shrink-0" />
+          <span>
+            {language === 'hi'
+              ? 'सेवा मार्गदर्शक शुरू करें'
+              : language === 'pa'
+              ? 'ਸੇਵਾ ਮਾਰਗਦਰਸ਼ਕ ਖੋਲ੍ਹੋ'
+              : 'Open Service Navigator'}
+          </span>
+          <ArrowRight weight="bold" className="w-4 h-4 shrink-0" />
+        </Link>
       </section>
 
       {/* Transcription & Verified Voice Response Deck */}

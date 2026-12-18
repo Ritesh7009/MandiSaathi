@@ -12,8 +12,9 @@ import {
 import { ENV } from '../config/env.ts';
 import {
   GeminiNavigatorClient,
-  type GeminiErrorCode,
   geminiNavigatorClient,
+  recordDeterministicNluSkip,
+  recordKnowledgeCacheHit,
 } from '../integrations/geminiClient.ts';
 import { isGnaniConfigured, synthesizeWithGnani, transcribeWithGnani } from '../integrations/gnaniClient.ts';
 import type {
@@ -27,11 +28,21 @@ import type {
 } from '../types/serviceTypes.ts';
 import { buildCaseFilePayload, generateCaseReference, type CaseFileStructuredPayload } from './caseFileGenerator.ts';
 import { buildHonestReadinessSummary, type HonestReadinessSummary } from './checklistGenerator.ts';
-import { buildInsufficientEvidenceReply, verifyClaimsAgainstPassages } from './claimVerificationService.ts';
+import {
+  buildDeterministicGroundedSummary,
+  buildInsufficientEvidenceReply,
+  verifyClaimsAgainstPassages,
+} from './claimVerificationService.ts';
+import { tryDeterministicNlu } from './deterministicNlu.ts';
 import { buildCitizenReadyReferral, type CitizenReferralSummary } from './escalationService.ts';
 import { journeyRegistryService } from './journeyRegistryService.ts';
 import { knowledgeIngestionService } from './knowledgeIngestionService.ts';
-import { knowledgeRetrievalService } from './knowledgeRetrievalService.ts';
+import {
+  buildKnowledgeCacheKey,
+  getCachedKnowledgeExplanation,
+  knowledgeRetrievalService,
+  setCachedKnowledgeExplanation,
+} from './knowledgeRetrievalService.ts';
 import { redactSensitiveCitizenText } from './piiRedactor.ts';
 import {
   evaluateRequirements,
@@ -138,12 +149,24 @@ interface InternalCaseFileRecord {
   updatedAt: Date;
 }
 
+interface ServerVoiceDraftRecord {
+  draftId: string;
+  sessionPublicId: string;
+  redactedTranscript: string;
+  providerConfidence: number | null;
+  detectedLanguage: string;
+  sttLatencyMs: number;
+  expiresAt: number;
+  consumed: boolean;
+}
+
 // Isolated memory store used when DB is unconfigured (Vitest / local memory mode)
 const memSessions = new Map<string, InternalSessionRecord>();
 const memTurns = new Map<number, ServiceTurnView[]>();
 const memCases = new Map<string, InternalCaseFileRecord>();
 const memEscalations = new Map<string, CitizenReferralSummary & { sessionId: number; caseFileId: number | null }>();
 const memIdempotency = new Map<string, { requestHash: string; status: number; body: Record<string, unknown>; expiresAt: number }>();
+const memVoiceDrafts = new Map<string, ServerVoiceDraftRecord>();
 const memAudits: Array<{ sessionId: number | null; eventType: string; actorType: string; detailsJson: Record<string, unknown>; createdAt: Date }> = [];
 let nextMemSessionId = 1;
 let nextMemCaseId = 1;
@@ -154,6 +177,7 @@ export function resetMemoryServiceSessionsForTests() {
   memCases.clear();
   memEscalations.clear();
   memIdempotency.clear();
+  memVoiceDrafts.clear();
   memAudits.length = 0;
   nextMemSessionId = 1;
   nextMemCaseId = 1;
@@ -721,9 +745,10 @@ export class ServiceOrchestrator {
     language?: string;
     abortSignal?: AbortSignal;
   }): Promise<
-    | {
+      | {
         ok: true;
         draft: {
+          draftId: string;
           transcript: string;
           hadPiiRedactions: boolean;
           redactionCategories: string[];
@@ -779,8 +804,27 @@ export class ServiceOrchestrator {
     const scrubbed = redactSensitiveCitizenText(stt.transcript);
     const wordCount = scrubbed.redactedText.split(/\s+/).filter(Boolean).length;
     const ambiguityDetected = wordCount < 1 || scrubbed.redactedText.length < 2;
+    const draftId = `DRF-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+
+    // Prune expired drafts opportunistically
+    const nowMs = Date.now();
+    for (const [k, d] of memVoiceDrafts.entries()) {
+      if (d.expiresAt <= nowMs) memVoiceDrafts.delete(k);
+    }
+
+    memVoiceDrafts.set(draftId, {
+      draftId,
+      sessionPublicId: auth.session.sessionPublicId,
+      redactedTranscript: scrubbed.redactedText,
+      providerConfidence: stt.providerConfidence,
+      detectedLanguage: stt.detectedLanguage,
+      sttLatencyMs: stt.sttLatencyMs,
+      expiresAt: nowMs + 15 * 60 * 1000,
+      consumed: false,
+    });
 
     await this.logAudit(auth.session.id, 'VOICE_STT_TRANSIENT', 'CITIZEN', {
+      draftId,
       sttLatencyMs: stt.sttLatencyMs,
       hadPiiRedactions: scrubbed.hadRedactions,
       providerConfidenceSupplied: stt.providerConfidence !== null,
@@ -790,6 +834,7 @@ export class ServiceOrchestrator {
     return {
       ok: true,
       draft: {
+        draftId,
         transcript: scrubbed.redactedText,
         hadPiiRedactions: scrubbed.hadRedactions,
         redactionCategories: scrubbed.redactions.map((r) => r.category),
@@ -814,7 +859,7 @@ export class ServiceOrchestrator {
     expectedVersion?: number;
     idempotencyKey?: string;
     confirmedByUser: boolean;
-    providerConfidence?: number | null;
+    draftId?: string | null;
     generateTts?: boolean;
   }): Promise<
     | {
@@ -897,34 +942,65 @@ export class ServiceOrchestrator {
       };
     }
 
+    // Bind speech confidence & VOICE_STT provenance strictly to a valid server-issued draftId
+    let verifiedVoiceConfidence: number | null = null;
+    let derivedInputMode: 'TEXT' | 'VOICE_STT' = 'TEXT';
+    if (input.draftId) {
+      const cleanDraftId = input.draftId.trim();
+      const serverDraft = memVoiceDrafts.get(cleanDraftId);
+      if (
+        !serverDraft ||
+        serverDraft.sessionPublicId !== session.sessionPublicId ||
+        serverDraft.consumed ||
+        serverDraft.expiresAt <= Date.now()
+      ) {
+        return {
+          ok: false,
+          status: 400,
+          code: 'INVALID_VOICE_DRAFT',
+          message: 'Voice draft expired, missing, or already submitted. Please record again or type directly.',
+        };
+      }
+      serverDraft.consumed = true;
+      derivedInputMode = 'VOICE_STT';
+      verifiedVoiceConfidence = serverDraft.providerConfidence;
+    }
+
     const currentMissing = getMissingRequiredSlots(journey, session.collectedFactsJson);
-    const nluRes = await this.gemini.extractCitizenTurn({
+    const expectedNextSlot = currentMissing[0] || null;
+    const deterministic = tryDeterministicNlu({
       redactedUserText: scrubbed.redactedText,
       language: activeLang,
       journey,
-      missingSlotKeys: currentMissing.map((s) => s.slotKey),
-      expectedNextSlot: currentMissing[0] || null,
+      expectedNextSlot,
     });
 
-    if (!nluRes.ok) {
-      const statusMap: Record<GeminiErrorCode, number> = {
-        AI_UNCONFIGURED: 503,
-        AI_MODEL_NOT_CONFIGURED: 503,
-        AI_QUOTA_EXCEEDED: 429,
-        AI_TIMEOUT: 504,
-        AI_MODEL_UNAVAILABLE: 503,
-        AI_MALFORMED_RESPONSE: 502,
-        AI_PROVIDER_ERROR: 502,
-      };
-      return {
-        ok: false,
-        status: statusMap[nluRes.errorCode] || 503,
-        code: nluRes.errorCode,
-        message: `${nluRes.message} You can continue using the structured form fields without AI NLU.`,
-      };
+    let nlu = deterministic.data;
+    let llmInTokens: number | null = 0;
+    let llmOutTokens: number | null = 0;
+    let aiFallbackNotice: string | null = null;
+
+    if (deterministic.sufficientWithoutLlm) {
+      recordDeterministicNluSkip();
+    } else {
+      const nluRes = await this.gemini.extractCitizenTurn({
+        redactedUserText: scrubbed.redactedText,
+        language: activeLang,
+        journey,
+        missingSlotKeys: currentMissing.map((s) => s.slotKey),
+        expectedNextSlot,
+      });
+
+      if (nluRes.ok) {
+        nlu = nluRes.data;
+        llmInTokens = nluRes.usage.inputTokens ?? null;
+        llmOutTokens = nluRes.usage.outputTokens ?? null;
+      } else {
+        // Free-tier resilient fallback: keep session progressing deterministically even on missing key / 429 / timeout
+        aiFallbackNotice = `${nluRes.message} Structured checklist fields remain active.`;
+      }
     }
 
-    const nlu = nluRes.data;
     const updatedFacts: FactsMap = { ...session.collectedFactsJson };
     const slotMap = new Map(journey.intakeSlots.map((s) => [s.slotKey, s]));
     const nextTurnNumber = session.turnCount + 1;
@@ -963,8 +1039,9 @@ export class ServiceOrchestrator {
     });
 
     const rules = evaluateRequirements(journey, updatedFacts, workflow.selectedPathwayCode);
-    const uncertaintyFlag = nlu.ambiguityDetected || nlu.intentCategory === 'AMBIGUOUS_NOISE';
-    let uncertaintyReason: string | null = nlu.ambiguityReason || null;
+    const uncertaintyFlag =
+      nlu.ambiguityDetected || nlu.intentCategory === 'AMBIGUOUS_NOISE' || Boolean(aiFallbackNotice);
+    let uncertaintyReason: string | null = nlu.ambiguityReason || aiFallbackNotice || null;
 
     // Retrieval strictly pinned to session's knowledgePackId
     const retrievedChunks = await knowledgeRetrievalService.retrieve({
@@ -978,42 +1055,70 @@ export class ServiceOrchestrator {
 
     let assistantMessage = '';
     let claimVerifications: ClaimVerification[] = [];
-    let llmInTokens = nluRes.usage.inputTokens ?? null;
-    let llmOutTokens = nluRes.usage.outputTokens ?? null;
 
     if (workflow.nextStage === 'UNSUPPORTED') {
       uncertaintyReason = 'Query is outside the configured Citizen Service Journey scope.';
       assistantMessage =
         activeLang.startsWith('hi')
           ? 'यह विषय इस अधिकृत नागरिक सेवा यात्रा के दायरे से बाहर है। कृपया कृषि/खरीद सेवा से संबंधित प्रश्न पूछें।'
+          : activeLang.startsWith('pa')
+          ? 'ਇਹ ਵਿਸ਼ਾ ਇਸ ਪ੍ਰਵਾਨਿਤ ਨਾਗਰਿਕ ਸੇਵਾ ਯਾਤਰਾ ਦੇ ਦਾਇਰੇ ਤੋਂ ਬਾਹਰ ਹੈ। ਕਿਰਪਾ ਕਰਕੇ ਸੇਵਾ ਜਾਂ ਦਸਤਾਵੇਜ਼ਾਂ ਬਾਰੇ ਪੁੱਛੋ।'
           : 'This topic is outside the scope of the configured Citizen Service Journey. Please ask about steps or documents for this service.';
     } else if (nlu.intentCategory === 'ASK_REQUIREMENT_QUESTION') {
       if (retrievedChunks.length === 0) {
         assistantMessage = buildInsufficientEvidenceReply(activeLang);
         uncertaintyReason = 'No retrieved approved passage met minimum relevance.';
       } else {
-        const expl = await this.gemini.generateGroundedExplanation({
-          redactedQuestion: scrubbed.redactedText,
-          language: activeLang,
-          retrievedChunks,
-          journeyDisclaimer: journey.disclaimerEn,
-        });
-        if (!expl.ok) {
-          return {
-            ok: false,
-            status: 503,
-            code: expl.errorCode,
-            message: `${expl.message} Retrieved approved snippets remain visible in Citations.`,
-          };
-        }
-        llmInTokens = (llmInTokens || 0) + (expl.usage.inputTokens || 0);
-        llmOutTokens = (llmOutTokens || 0) + (expl.usage.outputTokens || 0);
+        const cacheKey = !scrubbed.hadRedactions
+          ? buildKnowledgeCacheKey({
+              journeyCode: session.journeyCode,
+              packId: session.knowledgePackId,
+              language: activeLang,
+              normalizedQuestion: scrubbed.redactedText,
+              chunkIds: retrievedChunks.map((c) => c.chunkId),
+            })
+          : null;
+        const cached = cacheKey ? getCachedKnowledgeExplanation(cacheKey) : null;
 
-        const verification = verifyClaimsAgainstPassages(expl.data, retrievedChunks, activeLang);
-        claimVerifications = verification.claimVerifications;
-        assistantMessage = verification.safeReplyText;
-        if (!verification.allSupported) {
-          uncertaintyReason = 'One or more generated claims lacked exact passage alignment and were suppressed.';
+        if (cached) {
+          recordKnowledgeCacheHit();
+          claimVerifications = cached.claimVerifications;
+          assistantMessage = cached.safeReplyText;
+        } else {
+          const expl = await this.gemini.generateGroundedExplanation({
+            redactedQuestion: scrubbed.redactedText,
+            language: activeLang,
+            retrievedChunks,
+            journeyDisclaimer: journey.disclaimerEn,
+          });
+          if (!expl.ok) {
+            const directSummary = buildDeterministicGroundedSummary(retrievedChunks, activeLang);
+            claimVerifications = directSummary.claimVerifications;
+            assistantMessage = directSummary.replyText;
+            uncertaintyReason = `${expl.message} Approved document excerpts shown directly.`;
+          } else {
+            llmInTokens = (llmInTokens || 0) + (expl.usage.inputTokens || 0);
+            llmOutTokens = (llmOutTokens || 0) + (expl.usage.outputTokens || 0);
+
+            const verification = verifyClaimsAgainstPassages(expl.data, retrievedChunks, activeLang);
+            claimVerifications = verification.claimVerifications;
+            assistantMessage = verification.safeReplyText;
+            if (!verification.allSupported) {
+              uncertaintyReason = 'One or more generated claims lacked exact passage alignment and were omitted.';
+              if (verification.supportedClaimCount === 0 && retrievedChunks.length > 0) {
+                const directSummary = buildDeterministicGroundedSummary(retrievedChunks, activeLang);
+                assistantMessage = directSummary.replyText;
+                claimVerifications = directSummary.claimVerifications;
+              }
+            } else if (cacheKey && verification.allSupported) {
+              setCachedKnowledgeExplanation(cacheKey, {
+                safeReplyText: verification.safeReplyText,
+                claimVerifications,
+                citations,
+                allSupported: true,
+              });
+            }
+          }
         }
       }
     } else {
@@ -1025,7 +1130,12 @@ export class ServiceOrchestrator {
       });
       const nextSlot = workflow.nextPromptSlotKey ? slotMap.get(workflow.nextPromptSlotKey) || null : null;
       assistantMessage = buildLocalizedSlotPrompt(nextSlot, activeLang, readinessPreview);
-      if (uncertaintyFlag && uncertaintyReason) {
+      if (aiFallbackNotice && nextSlot) {
+        const prefix = activeLang.startsWith('hi')
+          ? 'कृपया नीचे दिए गए प्रश्न का स्पष्ट उत्तर दें या ऊपर विकल्प चुनें:'
+          : 'Please answer clearly below or select from the quick fields:';
+        assistantMessage = `${prefix} ${assistantMessage}`;
+      } else if (uncertaintyFlag && uncertaintyReason && !aiFallbackNotice) {
         assistantMessage = `${uncertaintyReason} — ${assistantMessage}`;
       }
     }
@@ -1045,12 +1155,9 @@ export class ServiceOrchestrator {
 
     const turnView: ServiceTurnView = {
       turnNumber: nextTurnNumber,
-      inputMode: input.providerConfidence !== undefined ? 'VOICE_STT' : 'TEXT',
+      inputMode: derivedInputMode,
       redactedUserText: scrubbed.redactedText,
-      providerConfidence:
-        typeof input.providerConfidence === 'number' && Number.isFinite(input.providerConfidence)
-          ? input.providerConfidence
-          : null,
+      providerConfidence: verifiedVoiceConfidence,
       confirmedAt: input.confirmedByUser ? now.toISOString() : null,
       stageBefore,
       stageAfter: workflow.nextStage,
@@ -1075,48 +1182,61 @@ export class ServiceOrchestrator {
       session.updatedAt = now;
       memTurns.set(session.id, [...(memTurns.get(session.id) || []), turnView]);
     } else {
-      await db.transaction(async (tx) => {
-        const updatedRows = await tx
-          .update(serviceSessions)
-          .set({
-            currentStage: workflow.nextStage,
-            selectedPathwayCode: workflow.selectedPathwayCode,
-            collectedFactsJson: updatedFacts,
-            requirementAssessmentJson: { rules },
-            checklistJson: readinessAfter.checklist as unknown as Array<Record<string, unknown>>,
-            uncertaintyFlag: Boolean(uncertaintyFlag || uncertaintyReason),
-            uncertaintyReason,
-            turnCount: nextTurnNumber,
-            version: nextVersion,
-            lastActivityAt: now,
-            updatedAt: now,
-          })
-          .where(and(eq(serviceSessions.id, session.id), eq(serviceSessions.version, session.version)))
-          .returning();
+      try {
+        await db.transaction(async (tx) => {
+          const updatedRows = await tx
+            .update(serviceSessions)
+            .set({
+              currentStage: workflow.nextStage,
+              selectedPathwayCode: workflow.selectedPathwayCode,
+              collectedFactsJson: updatedFacts,
+              requirementAssessmentJson: { rules },
+              checklistJson: readinessAfter.checklist as unknown as Array<Record<string, unknown>>,
+              uncertaintyFlag: Boolean(uncertaintyFlag || uncertaintyReason),
+              uncertaintyReason,
+              turnCount: nextTurnNumber,
+              version: nextVersion,
+              lastActivityAt: now,
+              updatedAt: now,
+            })
+            .where(and(eq(serviceSessions.id, session.id), eq(serviceSessions.version, session.version)))
+            .returning();
 
-        if (updatedRows.length === 0) {
-          throw new Error('CONCURRENT_MODIFICATION');
-        }
+          if (updatedRows.length === 0) {
+            throw new Error('CONCURRENT_MODIFICATION');
+          }
 
-        await tx.insert(serviceSessionTurns).values({
-          sessionId: session.id,
-          turnNumber: nextTurnNumber,
-          inputMode: turnView.inputMode,
-          redactedUserText: turnView.redactedUserText,
-          providerConfidence: turnView.providerConfidence,
-          confirmedAt: input.confirmedByUser ? now : null,
-          extractedJson: nlu.extractedSlots as Record<string, unknown>,
-          stageBefore,
-          stageAfter: workflow.nextStage,
-          assistantMessage,
-          claimVerificationsJson: claimVerifications as unknown as Array<Record<string, unknown>>,
-          citationsJson: citations as unknown as Array<Record<string, unknown>>,
-          latencyMs,
-          llmInputTokens: llmInTokens,
-          llmOutputTokens: llmOutTokens,
-          estimatedCostUsd: null,
+          await tx.insert(serviceSessionTurns).values({
+            sessionId: session.id,
+            turnNumber: nextTurnNumber,
+            inputMode: turnView.inputMode,
+            redactedUserText: turnView.redactedUserText,
+            providerConfidence: turnView.providerConfidence,
+            confirmedAt: input.confirmedByUser ? now : null,
+            extractedJson: nlu.extractedSlots as Record<string, unknown>,
+            stageBefore,
+            stageAfter: workflow.nextStage,
+            assistantMessage,
+            claimVerificationsJson: claimVerifications as unknown as Array<Record<string, unknown>>,
+            citationsJson: citations as unknown as Array<Record<string, unknown>>,
+            latencyMs,
+            llmInputTokens: llmInTokens,
+            llmOutputTokens: llmOutTokens,
+            estimatedCostUsd: null,
+          });
         });
-      });
+      } catch (err) {
+        if (err instanceof Error && err.message === 'CONCURRENT_MODIFICATION') {
+          return {
+            ok: false,
+            status: 409,
+            code: 'VERSION_CONFLICT',
+            message: 'Session was modified concurrently; please reload latest state.',
+            snapshot: await this.buildSnapshot(session),
+          };
+        }
+        throw err;
+      }
       session.currentStage = workflow.nextStage;
       session.selectedPathwayCode = workflow.selectedPathwayCode;
       session.collectedFactsJson = updatedFacts;
@@ -1276,43 +1396,56 @@ export class ServiceOrchestrator {
       session.updatedAt = now;
       memTurns.set(session.id, [...(memTurns.get(session.id) || []), turnView]);
     } else {
-      await db.transaction(async (tx) => {
-        const res = await tx
-          .update(serviceSessions)
-          .set({
-            currentStage: workflow.nextStage,
-            selectedPathwayCode: workflow.selectedPathwayCode,
-            collectedFactsJson: updatedFacts,
-            requirementAssessmentJson: { rules },
-            checklistJson: readiness.checklist as unknown as Array<Record<string, unknown>>,
-            uncertaintyFlag: false,
-            uncertaintyReason: null,
-            turnCount: nextTurnNumber,
-            version: nextVersion,
-            lastActivityAt: now,
-            updatedAt: now,
-          })
-          .where(and(eq(serviceSessions.id, session.id), eq(serviceSessions.version, session.version)))
-          .returning();
+      try {
+        await db.transaction(async (tx) => {
+          const res = await tx
+            .update(serviceSessions)
+            .set({
+              currentStage: workflow.nextStage,
+              selectedPathwayCode: workflow.selectedPathwayCode,
+              collectedFactsJson: updatedFacts,
+              requirementAssessmentJson: { rules },
+              checklistJson: readiness.checklist as unknown as Array<Record<string, unknown>>,
+              uncertaintyFlag: false,
+              uncertaintyReason: null,
+              turnCount: nextTurnNumber,
+              version: nextVersion,
+              lastActivityAt: now,
+              updatedAt: now,
+            })
+            .where(and(eq(serviceSessions.id, session.id), eq(serviceSessions.version, session.version)))
+            .returning();
 
-        if (res.length === 0) throw new Error('CONCURRENT_MODIFICATION');
+          if (res.length === 0) throw new Error('CONCURRENT_MODIFICATION');
 
-        await tx.insert(serviceSessionTurns).values({
-          sessionId: session.id,
-          turnNumber: nextTurnNumber,
-          inputMode: 'FACT_EDIT',
-          redactedUserText: turnView.redactedUserText,
-          providerConfidence: null,
-          confirmedAt: now,
-          extractedJson: input.updates,
-          stageBefore: session.currentStage,
-          stageAfter: workflow.nextStage,
-          assistantMessage: assistantMsg,
-          claimVerificationsJson: [],
-          citationsJson: [],
-          latencyMs: 0,
+          await tx.insert(serviceSessionTurns).values({
+            sessionId: session.id,
+            turnNumber: nextTurnNumber,
+            inputMode: 'FACT_EDIT',
+            redactedUserText: turnView.redactedUserText,
+            providerConfidence: null,
+            confirmedAt: now,
+            extractedJson: input.updates,
+            stageBefore: session.currentStage,
+            stageAfter: workflow.nextStage,
+            assistantMessage: assistantMsg,
+            claimVerificationsJson: [],
+            citationsJson: [],
+            latencyMs: 0,
+          });
         });
-      });
+      } catch (err) {
+        if (err instanceof Error && err.message === 'CONCURRENT_MODIFICATION') {
+          return {
+            ok: false,
+            status: 409,
+            code: 'VERSION_CONFLICT',
+            message: 'Concurrent session modification detected while updating facts.',
+            snapshot: await this.buildSnapshot(session),
+          };
+        }
+        throw err;
+      }
 
       session.currentStage = workflow.nextStage;
       session.selectedPathwayCode = workflow.selectedPathwayCode;
@@ -1471,34 +1604,47 @@ export class ServiceOrchestrator {
       session.version = nextVersion;
       session.updatedAt = now;
     } else {
-      await db.transaction(async (tx) => {
-        const res = await tx
-          .update(serviceSessions)
-          .set({
-            currentStage: 'CASE_FILE_GENERATED',
-            version: nextVersion,
-            lastActivityAt: now,
-            updatedAt: now,
-          })
-          .where(and(eq(serviceSessions.id, session.id), eq(serviceSessions.version, session.version)))
-          .returning();
+      try {
+        await db.transaction(async (tx) => {
+          const res = await tx
+            .update(serviceSessions)
+            .set({
+              currentStage: 'CASE_FILE_GENERATED',
+              version: nextVersion,
+              lastActivityAt: now,
+              updatedAt: now,
+            })
+            .where(and(eq(serviceSessions.id, session.id), eq(serviceSessions.version, session.version)))
+            .returning();
 
-        if (res.length === 0) throw new Error('CONCURRENT_MODIFICATION');
+          if (res.length === 0) throw new Error('CONCURRENT_MODIFICATION');
 
-        await tx.insert(serviceCaseFiles).values({
-          caseReference,
-          sessionId: session.id,
-          journeyCode: session.journeyCode,
-          journeyVersion: session.journeyVersion,
-          knowledgePackVersion: session.knowledgePackVersion,
-          credentialHash: session.credentialHash,
-          userUid: session.userUid,
-          readinessStatus: casePayload.readinessStatus,
-          disclaimerText: casePayload.disclaimerText,
-          structuredPayloadJson: casePayload as unknown as Record<string, unknown>,
-          retentionExpiresAt: session.retentionExpiresAt,
+          await tx.insert(serviceCaseFiles).values({
+            caseReference,
+            sessionId: session.id,
+            journeyCode: session.journeyCode,
+            journeyVersion: session.journeyVersion,
+            knowledgePackVersion: session.knowledgePackVersion,
+            credentialHash: session.credentialHash,
+            userUid: session.userUid,
+            readinessStatus: casePayload.readinessStatus,
+            disclaimerText: casePayload.disclaimerText,
+            structuredPayloadJson: casePayload as unknown as Record<string, unknown>,
+            retentionExpiresAt: session.retentionExpiresAt,
+          });
         });
-      });
+      } catch (err) {
+        if (err instanceof Error && err.message === 'CONCURRENT_MODIFICATION') {
+          return {
+            ok: false,
+            status: 409,
+            code: 'VERSION_CONFLICT',
+            message: 'Concurrent session modification detected while generating Case File.',
+            snapshot: await this.buildSnapshot(session),
+          };
+        }
+        throw err;
+      }
       session.currentStage = 'CASE_FILE_GENERATED';
       session.version = nextVersion;
       session.updatedAt = now;
@@ -1564,15 +1710,34 @@ export class ServiceOrchestrator {
     expectedVersion?: number;
     idempotencyKey?: string;
   }): Promise<
-    | { ok: true; status: number; referral: CitizenReferralSummary; snapshot: ServiceSessionSnapshot }
-    | { ok: false; status: number; code: string; message: string }
+    | { ok: true; status: number; referral: CitizenReferralSummary; snapshot: ServiceSessionSnapshot; replayedFromIdempotency: boolean }
+    | { ok: false; status: number; code: string; message: string; snapshot?: ServiceSessionSnapshot }
   > {
     const auth = await this.loadAuthorizedSession(input);
     if (!auth.ok) return auth;
     const session = auth.session;
 
+    const idem = await this.checkIdempotency(session.id, input.idempotencyKey, 'POST:/escalate', {
+      triggerReason: input.triggerReason,
+      citizenNote: input.citizenNote ?? null,
+      expectedVersion: input.expectedVersion,
+    });
+    if (idem.hit && idem.conflict) {
+      return { ok: false, status: 409, code: 'IDEMPOTENCY_CONFLICT', message: 'Idempotency-Key payload conflict.' };
+    }
+    if (idem.hit && !idem.conflict) {
+      const b = idem.body as { referral: CitizenReferralSummary; snapshot: ServiceSessionSnapshot };
+      return { ok: true, status: idem.status, ...b, replayedFromIdempotency: true };
+    }
+
     if (input.expectedVersion !== undefined && input.expectedVersion !== session.version) {
-      return { ok: false, status: 409, code: 'VERSION_CONFLICT', message: 'Concurrent session version conflict.' };
+      return {
+        ok: false,
+        status: 409,
+        code: 'VERSION_CONFLICT',
+        message: 'Concurrent session version conflict.',
+        snapshot: await this.buildSnapshot(session),
+      };
     }
 
     const journey = await this.getJourneyForSession(session);
@@ -1605,28 +1770,46 @@ export class ServiceOrchestrator {
       session.version = nextVersion;
       session.updatedAt = now;
     } else {
-      await db.transaction(async (tx) => {
-        await tx
-          .update(serviceSessions)
-          .set({
-            currentStage: 'ESCALATED',
-            version: nextVersion,
-            lastActivityAt: now,
-            updatedAt: now,
-          })
-          .where(eq(serviceSessions.id, session.id));
+      try {
+        await db.transaction(async (tx) => {
+          const updated = await tx
+            .update(serviceSessions)
+            .set({
+              currentStage: 'ESCALATED',
+              version: nextVersion,
+              lastActivityAt: now,
+              updatedAt: now,
+            })
+            .where(and(eq(serviceSessions.id, session.id), eq(serviceSessions.version, session.version)))
+            .returning();
 
-        await tx.insert(serviceEscalations).values({
-          escalationRef: referral.escalationRef,
-          sessionId: session.id,
-          referralType: referral.referralType,
-          externalSubmissionVerified: false,
-          triggerReason: referral.triggerReason,
-          citizenNote: referral.citizenNote,
-          handoffContextJson: referral as unknown as Record<string, unknown>,
-          status: referral.status,
+          if (updated.length === 0) {
+            throw new Error('CONCURRENT_MODIFICATION');
+          }
+
+          await tx.insert(serviceEscalations).values({
+            escalationRef: referral.escalationRef,
+            sessionId: session.id,
+            referralType: referral.referralType,
+            externalSubmissionVerified: false,
+            triggerReason: referral.triggerReason,
+            citizenNote: referral.citizenNote,
+            handoffContextJson: referral as unknown as Record<string, unknown>,
+            status: referral.status,
+          });
         });
-      });
+      } catch (err) {
+        if (err instanceof Error && err.message === 'CONCURRENT_MODIFICATION') {
+          return {
+            ok: false,
+            status: 409,
+            code: 'VERSION_CONFLICT',
+            message: 'Concurrent session modification detected during escalation.',
+            snapshot: await this.buildSnapshot(session),
+          };
+        }
+        throw err;
+      }
       session.currentStage = 'ESCALATED';
       session.version = nextVersion;
       session.updatedAt = now;
@@ -1637,7 +1820,13 @@ export class ServiceOrchestrator {
       externalSubmissionVerified: false,
     });
 
-    return { ok: true, status: 201, referral, snapshot: await this.buildSnapshot(session) };
+    const snapshot = await this.buildSnapshot(session);
+    await this.saveIdempotency(session.id, input.idempotencyKey, 'POST:/escalate', idem.requestHash, 201, {
+      referral,
+      snapshot,
+    });
+
+    return { ok: true, status: 201, referral, snapshot, replayedFromIdempotency: false };
   }
 
   async revokeSession(input: {

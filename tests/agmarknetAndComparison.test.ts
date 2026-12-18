@@ -189,4 +189,27 @@ describe('Agmarknet Validation, Canonical Comparison & Calculator', () => {
     expect(missingLoc.requestedLocationUnavailable).toBe(true);
     expect(missingLoc.priceRecords).toEqual([]);
   });
+
+  it('prevents substring false matches ("price"->"rice", "Jeera Mandi"->"Cumin") and supports inflected & multi-crop queries', async () => {
+    const onionPrice = await buildVoiceResponse('What is the price of onions?', 'en');
+    expect(onionPrice.extractedEntities.commodity).toBe('ONION');
+    expect(onionPrice.extractedEntities.commodity).not.toContain('PADDY');
+
+    const jeeraInJeeraMandi = await buildVoiceResponse('What is the price of jeera in Jeera Mandi Jodhpur?', 'en');
+    expect(jeeraInJeeraMandi.extractedEntities.commodity).toBe('CUMIN');
+    expect(jeeraInJeeraMandi.extractedEntities.mandi).toBe('Jodhpur');
+
+    const wheatInJeeraMandi = await buildVoiceResponse('What is the price of wheat in Jeera Mandi Jodhpur?', 'en');
+    expect(wheatInJeeraMandi.extractedEntities.commodity).toBe('WHEAT');
+    expect(wheatInJeeraMandi.extractedEntities.mandi).toBe('Jodhpur');
+
+    const hindiInflected = await buildVoiceResponse('जोधपुर में जीरे का भाव बताओ', 'hi');
+    expect(hindiInflected.extractedEntities.commodity).toBe('CUMIN');
+    expect(hindiInflected.extractedEntities.mandi).toBe('Jodhpur');
+
+    const multiCrop = await buildVoiceResponse('What is the price of Wheat and Mustard?', 'en');
+    expect(multiCrop.intent).toBe('MULTI_COMMODITY_PRICE_INQUIRY');
+    expect(multiCrop.extractedEntities.commodity).toContain('WHEAT');
+    expect(multiCrop.extractedEntities.commodity).toContain('MUSTARD');
+  });
 });

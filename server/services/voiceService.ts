@@ -29,22 +29,310 @@ export interface VoiceQueryResponseDto {
 }
 
 const CROP_SYNONYMS: Array<{ code: string; terms: string[] }> = [
-  { code: 'WHEAT', terms: ['wheat', 'gehu', 'gehun', 'kanak', 'गेहूं', 'गेहूँ', 'ਕਣਕ', 'गहू', 'ઘઉં', 'গম', 'గోధుమ', 'கோதுமை', 'ಗೋಧಿ', 'ഗോതമ്പ്'] },
-  { code: 'PADDY', terms: ['paddy', 'dhan', 'rice', 'basmati', 'धान', 'चावल', 'ਝੋਨਾ', 'भात', 'ડાંગર', 'ধান', 'వరి', 'நெல்', 'ಭತ್ತ', 'നെല്ല്'] },
-  { code: 'ONION', terms: ['onion', 'pyaz', 'pyaj', 'kanda', 'प्याज', 'प्याज़', 'कांदा', 'ਪਿਆਜ਼', 'ડુંગળી', 'পেঁয়াজ', 'ఉల్లిపాయ', 'வெங்காயம்', 'ಈರುಳ್ಳಿ', 'ഉള്ളി'] },
-  { code: 'POTATO', terms: ['potato', 'aloo', 'alu', 'आलू', 'ਆਲੂ', 'बटाटा', 'બટાકા', 'আলু', 'బంగాళాదుంప', 'உருளைக்கிழங்கு', 'ಆಲೂಗಡ್ಡೆ', 'ഉരുളക്കിഴങ്ങ്'] },
-  { code: 'TOMATO', terms: ['tomato', 'tamatar', 'टमाटर', 'ਟਮਾਟਰ', 'टोमॅटो', 'ટામેટા', 'টমেটো', 'టమాటా', 'தக்காளி', 'ಟೊಮೆಟೊ', 'തക്കാളി'] },
-  { code: 'MUSTARD', terms: ['mustard', 'sarson', 'sarso', 'सरसों', 'ਸਰ੍ਹੋਂ', 'मोहरी', 'સરસવ', 'সরিষা', 'ఆవాలు', 'கடுகு', 'ಸಾಸಿವೆ', 'കടുക്'] },
-  { code: 'CUMIN', terms: ['cumin', 'jeera', 'jira', 'जीरा', 'ਜ਼ੀਰਾ', 'जिरे', 'જીરું', 'জিরা', 'జీలకర్ర', 'சீரகம்', 'ಜೀರಿಗೆ', 'ജീരകം'] },
-  { code: 'COTTON', terms: ['cotton', 'kapas', 'narma', 'कपास', 'नरमा', 'ਕਪਾਹ', 'कापूस', 'કપાસ', 'তুলা', 'పత్తి', 'பருத்தி', 'ಹತ್ತಿ', 'പരുത്തി'] },
-  { code: 'SOYBEAN', terms: ['soybean', 'soyabean', 'soya', 'सोयाबीन', 'ਸੋਇਆਬੀਨ', 'सोयाबीन', 'સોયાબીન', 'সয়াবিন', 'సోయాబీన్', 'சோயாபீன்', 'ಸೋಯಾಬೀನ್', 'സോയാബീൻ'] },
-  { code: 'CHANA', terms: ['chana', 'gram', 'chickpea', 'चना', 'ਛੋਲੇ', 'हरभरा', 'ચણા', 'ছোলা', 'శనగలు', 'கொண்டைக்கடலை', 'ಕಡಲೆ', 'കടല'] },
-  { code: 'CHILLI', terms: ['chilli', 'mirch', 'mirchi', 'मिर्च', 'ਮਿਰਚ', 'मिरची', 'મરચા', 'মরিচ', 'మిర్చి', 'மிளகாய்', 'ಮೆಣಸಿನಕಾಯಿ', 'മുളക്'] },
-  { code: 'TURMERIC', terms: ['turmeric', 'haldi', 'हल्दी', 'ਹਲਦੀ', 'हळद', 'હળદર', 'হলুদ', 'పసుపు', 'மஞ்சள்', 'ಅರಿಶಿನ', 'മഞ്ഞൾ'] },
-  { code: 'GROUNDNUT', terms: ['groundnut', 'peanut', 'mungfali', 'मूंगफली', 'ਮੂੰਗਫਲੀ', 'शेंगदाणा', 'મગફળી', 'চিনাবাদাম', 'వేరుశెనగ', 'நிலக்கடலை', 'ಕಡಲೆಕಾಯಿ', 'നിലക്കടല'] },
-  { code: 'MAIZE', terms: ['maize', 'makka', 'makki', 'मक्का', 'ਮੱਕੀ', 'मका', 'મકાઈ', 'ভুট্টা', 'మొక్కజొన్న', 'மக்காச்சோளம்', 'ಮೆಕ್ಕೆಜೋಳ', 'ചോളം'] },
-  { code: 'GARLIC', terms: ['garlic', 'lahsun', 'लहसुन', 'ਲਸਣ', 'लसूण', 'લસણ', 'রসুন', 'వెల్లుల్లి', 'பூண்டு', 'ಬೆಳ್ಳುಳ್ಳಿ', 'വെളുത്തുള്ളി'] },
-  { code: 'TUR', terms: ['tur', 'arhar', 'अरहर', 'तूर', 'ਅਰਹਰ', 'तूर', 'તુવેর', 'অড়হর', 'కందులు', 'துவரை', 'ತೊಗರಿ', 'തുവര'] },
+  {
+    code: 'WHEAT',
+    terms: [
+      'wheat',
+      'wheats',
+      'gehu',
+      'gehun',
+      'kanak',
+      'गेहूं',
+      'गेहूँ',
+      'गेहुं',
+      'गेंहू',
+      'कनक',
+      'ਕਣਕ',
+      'गहू',
+      'ઘઉં',
+      'গম',
+      'గోధుమ',
+      'கோதுமை',
+      'ಗೋಧಿ',
+      'ഗോതമ്പ്',
+    ],
+  },
+  {
+    code: 'PADDY',
+    terms: [
+      'paddy',
+      'dhan',
+      'rice',
+      'basmati',
+      'धान',
+      'चावल',
+      'ਝੋਨਾ',
+      'भात',
+      'ડાંગર',
+      'ধান',
+      'వరి',
+      'நெல்',
+      'ಭತ್ತ',
+      'നെല്ല്',
+    ],
+  },
+  {
+    code: 'ONION',
+    terms: [
+      'onion',
+      'onions',
+      'pyaz',
+      'pyaj',
+      'kanda',
+      'प्याज',
+      'प्याज़',
+      'प्याजों',
+      'प्याज़ों',
+      'कांदा',
+      'ਪਿਆਜ਼',
+      'ડુંગળી',
+      'পেঁয়াজ',
+      'ఉల్లిపాయ',
+      'வெங்காயம்',
+      'ಈರುಳ್ಳಿ',
+      'ഉള്ളി',
+    ],
+  },
+  {
+    code: 'POTATO',
+    terms: [
+      'potato',
+      'potatoes',
+      'aloo',
+      'alu',
+      'आलू',
+      'आलुओं',
+      'ਆਲੂ',
+      'बटाटा',
+      'બટાકા',
+      'আলু',
+      'బంగాళాదుంప',
+      'உருளைக்கிழங்கு',
+      'ಆಲೂಗಡ್ಡೆ',
+      'ഉരുളക്കിഴങ്ങ്',
+    ],
+  },
+  {
+    code: 'TOMATO',
+    terms: [
+      'tomato',
+      'tomatoes',
+      'tamatar',
+      'टमाटर',
+      'टमाटरों',
+      'ਟਮਾਟਰ',
+      'टोमॅटो',
+      'ટામેટા',
+      'টমেটো',
+      'టమాటా',
+      'தக்காளி',
+      'ಟೊಮೆಟೊ',
+      'തക്കാളി',
+    ],
+  },
+  {
+    code: 'MUSTARD',
+    terms: [
+      'mustard',
+      'sarson',
+      'sarso',
+      'सरसों',
+      'ਸਰ੍ਹੋਂ',
+      'मोहरी',
+      'સરસવ',
+      'সরিষা',
+      'ఆవాలు',
+      'கடுகு',
+      'ಸಾಸಿವೆ',
+      'കടുക്',
+    ],
+  },
+  {
+    code: 'CUMIN',
+    terms: [
+      'cumin',
+      'cumins',
+      'jeera',
+      'jeere',
+      'zeera',
+      'jira',
+      'जीरा',
+      'जीरे',
+      'ज़ीरा',
+      'ज़िरे',
+      'जिरे',
+      'ਜ਼ੀਰਾ',
+      'ਜ਼ੀਰੇ',
+      'જીરું',
+      'জিরা',
+      'జీలకర్ర',
+      'சீரகம்',
+      'ಜೀರಿಗೆ',
+      'ജീരകം',
+    ],
+  },
+  {
+    code: 'COTTON',
+    terms: [
+      'cotton',
+      'kapas',
+      'narma',
+      'कपास',
+      'नरमा',
+      'ਕਪਾਹ',
+      'कापूस',
+      'કપાસ',
+      'তুলা',
+      'పత్తి',
+      'பருத்தி',
+      'ಹತ್ತಿ',
+      'പരുത്തി',
+    ],
+  },
+  {
+    code: 'SOYBEAN',
+    terms: [
+      'soybean',
+      'soybeans',
+      'soyabean',
+      'soyabeans',
+      'soya',
+      'सोयाबीन',
+      'ਸੋਇਆਬੀਨ',
+      'સોયાબીન',
+      'সয়াবিন',
+      'సోయాబీన్',
+      'சோயாபீன்',
+      'ಸೋಯಾಬೀನ್',
+      'സോയാബീൻ',
+    ],
+  },
+  {
+    code: 'CHANA',
+    terms: [
+      'chana',
+      'chane',
+      'gram',
+      'chickpea',
+      'chickpeas',
+      'चना',
+      'चने',
+      'ਛੋਲੇ',
+      'हरभरा',
+      'ચણા',
+      'ছোলা',
+      'శనగలు',
+      'கொண்டைக்கடலை',
+      'ಕಡಲೆ',
+      'കടല',
+    ],
+  },
+  {
+    code: 'CHILLI',
+    terms: [
+      'chilli',
+      'chillies',
+      'chili',
+      'mirch',
+      'mirchi',
+      'मिर्च',
+      'मिर्ची',
+      'ਮਿਰਚ',
+      'मिरची',
+      'મરચા',
+      'মরিচ',
+      'మిర్చి',
+      'மிளகாய்',
+      'ಮೆಣಸಿನಕಾಯಿ',
+      'മുളക്',
+    ],
+  },
+  {
+    code: 'TURMERIC',
+    terms: [
+      'turmeric',
+      'haldi',
+      'हल्दी',
+      'ਹਲਦੀ',
+      'हळद',
+      'હળદર',
+      'হলুদ',
+      'పసుపు',
+      'மஞ்சள்',
+      'ಅರಿಶಿನ',
+      'മഞ്ഞൾ',
+    ],
+  },
+  {
+    code: 'GROUNDNUT',
+    terms: [
+      'groundnut',
+      'groundnuts',
+      'peanut',
+      'peanuts',
+      'mungfali',
+      'मूंगफली',
+      'ਮੂੰਗਫਲੀ',
+      'शेंगदाणा',
+      'મગફળી',
+      'চিনাবাদাম',
+      'వేరుశెనగ',
+      'நிலக்கடலை',
+      'ಕಡಲೆಕಾಯಿ',
+      'നിലക്കടല',
+    ],
+  },
+  {
+    code: 'MAIZE',
+    terms: [
+      'maize',
+      'corn',
+      'makka',
+      'makki',
+      'मक्का',
+      'ਮੱਕੀ',
+      'मका',
+      'મકાઈ',
+      'ভুট্টা',
+      'మొక్కజొన్న',
+      'மக்காச்சோளம்',
+      'ಮೆಕ್ಕೆಜೋಳ',
+      'ചോളം',
+    ],
+  },
+  {
+    code: 'GARLIC',
+    terms: [
+      'garlic',
+      'lahsun',
+      'लहसुन',
+      'ਲਸਣ',
+      'लसूण',
+      'લસણ',
+      'রসুন',
+      'వెల్లుల్లి',
+      'பூண்டு',
+      'ಬೆಳ್ಳುಳ್ಳಿ',
+      'വെളുത്തുള്ളി',
+    ],
+  },
+  {
+    code: 'TUR',
+    terms: [
+      'tur',
+      'toor',
+      'arhar',
+      'अरहर',
+      'तूर',
+      'ਅਰਹਰ',
+      'તુવેર',
+      'অড়হর',
+      'కందులు',
+      'துவரை',
+      'ತೊಗರಿ',
+      'തുവര',
+    ],
+  },
 ];
 
 const MANDI_SYNONYMS: Array<{ code: string; name: string; terms: string[] }> = [
@@ -56,13 +344,53 @@ const MANDI_SYNONYMS: Array<{ code: string; name: string; terms: string[] }> = [
   { code: 'LASALGAON_MH', name: 'Lasalgaon', terms: ['lasalgaon', 'लासलगांव', 'लासलगाव', 'nashik', 'नाशिक'] },
   { code: 'INDORE_MP', name: 'Indore', terms: ['indore', 'इंदौर'] },
   { code: 'AZADPUR_DL', name: 'Azadpur', terms: ['azadpur', 'आजादपुर', 'delhi', 'दिल्ली'] },
-  { code: 'JODHPUR_GRAIN_RJ', name: 'Jodhpur', terms: ['jodhpur', 'जोधपुर'] },
+  {
+    code: 'JODHPUR_GRAIN_RJ',
+    name: 'Jodhpur',
+    terms: ['jodhpur', 'जोधपुर', 'jeera mandi', 'जीरा मंडी'],
+  },
   { code: 'GUNTUR_AP', name: 'Guntur', terms: ['guntur', 'गुंटूर', 'గుంటూరు'] },
   { code: 'KOLAR_KA', name: 'Kolar', terms: ['kolar', 'कोलार', 'ಕೋಲಾರ'] },
   { code: 'ERODE_TN', name: 'Erode', terms: ['erode', 'इरोड', 'ஈரோடு'] },
   { code: 'BURDWAN_WB', name: 'Burdwan', terms: ['burdwan', 'bardhaman', 'बर्धमान', 'বর্ধমান'] },
   { code: 'KOCHI_KL', name: 'Kochi', terms: ['kochi', 'कोच्चि', 'കൊച്ചി'] },
 ];
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function isAsciiTerm(term: string): boolean {
+  return /^[a-z0-9\s-]+$/i.test(term);
+}
+
+/**
+ * Boundary-safe multilingual term matching so substrings inside unrelated words
+ * (e.g., "price" containing "rice", "return" containing "tur", "kilogram" containing "gram")
+ * NEVER trigger false commodity or mandi matches.
+ */
+export function matchesSynonymTerm(queryText: string, term: string): boolean {
+  const escaped = escapeRegex(term.trim());
+  if (!escaped) return false;
+
+  if (isAsciiTerm(term)) {
+    const regex = new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, 'i');
+    return regex.test(queryText);
+  }
+
+  const regex = new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'iu');
+  return regex.test(queryText);
+}
+
+function stripMandiDisambiguationPhrases(queryText: string): string {
+  // Remove composite mandi names containing a crop keyword (e.g., "Jeera Mandi Jodhpur")
+  // so asking for "Wheat price in Jeera Mandi Jodhpur" does not erroneously match CUMIN.
+  return queryText
+    .replace(/(?<![a-z0-9])jeera\s+mandi(?![a-z0-9])/gi, ' ')
+    .replace(/जीरा\s+मंडी/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 const LOCALIZED_STRINGS: Record<
   string,
@@ -75,29 +403,36 @@ const LOCALIZED_STRINGS: Record<
   }
 > = {
   en: {
-    clarify: 'Please specify a crop name (for example Wheat, Onion, Mustard, Cumin, or Paddy) and optionally your mandi or district so I can check verified auction prices.',
+    clarify:
+      'Please specify a crop name (for example Wheat, Onion, Mustard, Cumin/Jeera, or Paddy) and optionally your mandi or district so I can check verified auction prices.',
     noOfficialData: (crop, loc) =>
       loc
         ? `No official price filing is currently ingested for ${crop} at ${loc}. Use "Refresh Rates" to sync live Agmarknet filings without substituting another mandi.`
         : `No official price filing is currently ingested for ${crop}. Use "Refresh Rates" to sync live Agmarknet data from data.gov.in.`,
     priceReport: (crop, mandi, modal, min, max, unit, date, source) =>
       `${crop} at ${mandi} (${date}): Modal price ₹${modal}/${unit} (Range ₹${min}–₹${max}/${unit}). Source: ${source}.`,
-    schemeInfo: (names) => `Active farmer schemes in directory: ${names}. Open the Government Schemes page to check eligibility and official portal links.`,
-    grievanceHelp: 'You can record mandi weighment, fee, or payment issues in the Complaints section. Note: MandiSaathi records are internal personal ledgers and are not sent automatically to government portals.',
+    schemeInfo: (names) =>
+      `Active farmer schemes in directory: ${names}. Open the Government Schemes page to check eligibility and official portal links.`,
+    grievanceHelp:
+      'You can record mandi weighment, fee, or payment issues in the Complaints section. Note: MandiSaathi records are internal personal ledgers and are not sent automatically to government portals.',
   },
   hi: {
-    clarify: 'कृपया फसल का नाम (जैसे गेहूं, प्याज, सरसों, जीरा या धान) और अपनी मंडी या जिला बताएं ताकि सत्यापित भाव जांचे जा सकें।',
+    clarify:
+      'कृपया फसल का नाम (जैसे गेहूं, प्याज, सरसों, जीरा या धान) और अपनी मंडी या जिला बताएं ताकि सत्यापित भाव जांचे जा सकें।',
     noOfficialData: (crop, loc) =>
       loc
         ? `${loc} मंडी में ${crop} के लिए अभी कोई आधिकारिक भाव दर्ज नहीं मिला। कृपया लाइव एगमार्कनेट डेटा सिंक करें—किसी अन्य मंडी का भाव गलत तरीके से नहीं दिखाया गया है।`
         : `${crop} के लिए अभी कोई आधिकारिक भाव उपलब्ध नहीं है। लाइव सरकारी डेटा लाने के लिए "भाव रीफ्रेश करें" दबाएं।`,
     priceReport: (crop, mandi, modal, min, max, unit, date, source) =>
       `${mandi} में ${crop} (${date}): मॉडल भाव ₹${modal}/${unit} (न्यूनतम ₹${min} – अधिकतम ₹${max})। स्रोत: ${source}।`,
-    schemeInfo: (names) => `प्रमुख किसान कल्याण योजनाएं: ${names}। पात्रता व आधिकारिक पोर्टल लिंक के लिए सरकारी योजनाएं पृष्ठ देखें।`,
-    grievanceHelp: 'आप तौल, कटौती या भुगतान संबंधी समस्याएं शिकायत अनुभाग में दर्ज कर सकते हैं। सूचना: यह मंडी साथी का आंतरिक रिकॉर्ड है, सरकारी पोर्टल नहीं।',
+    schemeInfo: (names) =>
+      `प्रमुख किसान कल्याण योजनाएं: ${names}। पात्रता व आधिकारिक पोर्टल लिंक के लिए सरकारी योजनाएं पृष्ठ देखें।`,
+    grievanceHelp:
+      'आप तौल, कटौती या भुगतान संबंधी समस्याएं शिकायत अनुभाग में दर्ज कर सकते हैं। सूचना: यह मंडी साथी का आंतरिक रिकॉर्ड है, सरकारी पोर्टल नहीं।',
   },
   pa: {
-    clarify: 'ਕਿਰਪਾ ਕਰਕੇ ਫ਼ਸਲ ਦਾ ਨਾਮ (ਜਿਵੇਂ ਕਣਕ, ਪਿਆਜ਼, ਸਰ੍ਹੋਂ, ਜ਼ੀਰਾ ਜਾਂ ਝੋਨਾ) ਅਤੇ ਮੰਡੀ/ਜ਼ਿਲ੍ਹਾ ਦੱਸੋ ਤਾਂ ਜੋ ਪ੍ਰਮਾਣਿਤ ਭਾਅ ਦੱਸੇ ਜਾ ਸਕਣ।',
+    clarify:
+      'ਕਿਰਪਾ ਕਰਕੇ ਫ਼ਸਲ ਦਾ ਨਾਮ (ਜਿਵੇਂ ਕਣਕ, ਪਿਆਜ਼, ਸਰ੍ਹੋਂ, ਜ਼ੀਰਾ ਜਾਂ ਝੋਨਾ) ਅਤੇ ਮੰਡੀ/ਜ਼ਿਲ੍ਹਾ ਦੱਸੋ ਤਾਂ ਜੋ ਪ੍ਰਮਾਣਿਤ ਭਾਅ ਦੱਸੇ ਜਾ ਸਕਣ।',
     noOfficialData: (crop, loc) =>
       loc
         ? `${loc} ਮੰਡੀ ਵਿੱਚ ${crop} ਦਾ ਕੋਈ ਅਧਿਕਾਰਤ ਭਾਅ ਫਿਲਹਾਲ ਦਰਜ ਨਹੀਂ ਹੈ। ਕਿਰਪਾ ਕਰਕੇ ਲਾਈਵ ਐਗਮਾਰਕਨੈੱਟ ਡਾਟਾ ਸਿੰਕ ਕਰੋ।`
@@ -105,7 +440,8 @@ const LOCALIZED_STRINGS: Record<
     priceReport: (crop, mandi, modal, min, max, unit, date, source) =>
       `${mandi} ਵਿੱਚ ${crop} (${date}): ਮਾਡਲ ਭਾਅ ₹${modal}/${unit} (ਘੱਟੋ-ਘੱਟ ₹${min} – ਵੱਧ ₹${max})। ਸਰੋਤ: ${source}।`,
     schemeInfo: (names) => `ਮੁੱਖ ਕਿਸਾਨ ਭਲਾਈ ਸਕੀਮਾਂ: ${names}।`,
-    grievanceHelp: 'ਤੁਸੀਂ ਮੰਡੀ ਸਮੱਸਿਆਵਾਂ ਸ਼ਿਕਾਇਤ ਪੰਨੇ ਤੇ ਦਰਜ ਕਰ ਸਕਦੇ ਹੋ। ਇਹ ਮੰਡੀ ਸਾਥੀ ਦਾ ਨਿੱਜੀ ਅੰਦਰੂਨੀ ਰਿਕਾਰਡ ਹੈ।',
+    grievanceHelp:
+      'ਤੁਸੀਂ ਮੰਡੀ ਸਮੱਸਿਆਵਾਂ ਸ਼ਿਕਾਇਤ ਪੰਨੇ ਤੇ ਦਰਜ ਕਰ ਸਕਦੇ ਹੋ। ਇਹ ਮੰਡੀ ਸਾਥੀ ਦਾ ਨਿੱਜੀ ਅੰਦਰੂਨੀ ਰਿਕਾਰਡ ਹੈ।',
   },
   mr: {
     clarify: 'कृपया पिकाचे नाव (उदा. गहू, कांदा, सोयाबीन, हरभरा) आणि बाजार समितीचे नाव सांगा.',
@@ -218,19 +554,28 @@ export async function buildVoiceResponse(
   const langMeta = LANGUAGE_SUPPORT_MATRIX[langKey]!;
   const strings = LOCALIZED_STRINGS[langKey] || LOCALIZED_STRINGS.en!;
 
-  const qLower = queryText.toLowerCase();
-  const matchedCrop = CROP_SYNONYMS.find((c) => c.terms.some((t) => qLower.includes(t)))?.code || null;
-  const matchedMandis = MANDI_SYNONYMS.filter((m) => m.terms.some((t) => qLower.includes(t)));
-  const isCompareIntent = /\b(compare|difference|best mandi|highest|तुलना|अंतर|ਤੁਲਨਾ|तुलना करा|સરખામણી|তুলনা|పోలిక|ஒப்பீடு|ಹೋಲಿಕೆ|താരതമ്യം)\b/i.test(queryText);
-  const isSchemeIntent = /\b(scheme|yojana|kisan|pm-kisan|subsidy|insurance|योजना|बीमा|ਸਕੀਮ|योजनाएं)\b/i.test(queryText);
-  const isComplaintIntent = /\b(complaint|grievance|weighment|payment delay|शिकायत|तौल|ਸ਼ਿਕਾਇਤ|तक्रार|ફરિયાદ|অভিযোগ)\b/i.test(queryText);
+  const matchedMandis = MANDI_SYNONYMS.filter((m) => m.terms.some((t) => matchesSynonymTerm(queryText, t)));
+  const cropScanQuery = stripMandiDisambiguationPhrases(queryText);
+  const matchedCropList = CROP_SYNONYMS.filter((c) => c.terms.some((t) => matchesSynonymTerm(cropScanQuery, t)));
+  const matchedCrop = matchedCropList[0]?.code || null;
+
+  const isCompareIntent =
+    /\b(compare|difference|best mandi|highest|तुलना|अंतर|ਤੁਲਨਾ|तुलना करा|સરખામણી|তুলনা|పోలిక|ஒப்பீடு|ಹೋಲಿಕೆ|താരതമ്യം)\b/i.test(
+      queryText,
+    );
+  const isSchemeIntent =
+    /\b(scheme|yojana|kisan|pm-kisan|subsidy|insurance|योजना|बीमा|ਸਕੀਮ|योजनाएं)\b/i.test(queryText);
+  const isComplaintIntent =
+    /\b(complaint|grievance|weighment|payment delay|शिकायत|तौल|ਸ਼ਿਕਾਇਤ|तक्रार|ફરિયાદ|অভিযোগ)\b/i.test(queryText);
 
   const entities: Record<string, string> = {};
-  if (matchedCrop) entities.commodity = matchedCrop;
+  if (matchedCropList.length > 0) {
+    entities.commodity = matchedCropList.map((c) => c.code).join(', ');
+  }
   if (matchedMandis.length > 0) entities.mandi = matchedMandis.map((m) => m.name).join(', ');
 
   // 1. Complaint / Grievance intent
-  if (isComplaintIntent && !matchedCrop) {
+  if (isComplaintIntent && matchedCropList.length === 0) {
     return {
       transcript: queryText,
       detectedLanguage: langMeta.bcp47,
@@ -253,7 +598,7 @@ export async function buildVoiceResponse(
   }
 
   // 2. Scheme intent
-  if (isSchemeIntent && !matchedCrop) {
+  if (isSchemeIntent && matchedCropList.length === 0) {
     const schemes = await marketRepository.listSchemes();
     const topNames = schemes
       .slice(0, 4)
@@ -280,7 +625,7 @@ export async function buildVoiceResponse(
     };
   }
 
-  // 3. Ambiguous query (no recognized commodity) -> Explicit clarification rather than fabricated default wheat result
+  // 3. Ambiguous query (no recognized commodity) -> Explicit clarification rather than fabricated default result
   if (!matchedCrop) {
     return {
       transcript: queryText,
@@ -304,7 +649,99 @@ export async function buildVoiceResponse(
     };
   }
 
-  // 4. Shared Canonical Comparison Path (when comparing markets)
+  // 4. Multi-commodity queries (surface verified rates or honest unavailability per crop without silently dropping #2+)
+  if (matchedCropList.length > 1) {
+    const requestedCodes = matchedMandis.map((m) => m.code);
+    const requestedLabel = matchedMandis.map((m) => m.name).join(', ');
+    const combinedRecords: PriceRecordDto[] = [];
+    const linesEn: string[] = [];
+    const linesHi: string[] = [];
+    const linesPa: string[] = [];
+
+    for (const cropItem of matchedCropList.slice(0, 3)) {
+      const commodityObj = await marketRepository.getCommodityByCode(cropItem.code);
+      const cropEn = commodityObj?.nameEn || cropItem.code;
+      const cropHi = commodityObj?.nameHi || cropItem.code;
+      const cropPa = commodityObj?.namePa || cropEn;
+
+      const rows = await marketRepository.listPrices({
+        commodityCode: cropItem.code,
+        includeDemo: false,
+      });
+      const filtered =
+        requestedCodes.length > 0 ? rows.filter((r) => requestedCodes.includes(r.mandiCode)) : rows;
+
+      if (filtered.length === 0) {
+        linesEn.push(strings.noOfficialData(cropEn, requestedLabel || undefined));
+        linesHi.push(LOCALIZED_STRINGS.hi!.noOfficialData(cropHi, requestedLabel || undefined));
+        linesPa.push(LOCALIZED_STRINGS.pa!.noOfficialData(cropPa, requestedLabel || undefined));
+      } else {
+        const top = filtered[0]!;
+        const unitLabel = top.unit === 'KG' ? 'kg' : 'qtl';
+        combinedRecords.push(...filtered.slice(0, 2));
+        linesEn.push(
+          strings.priceReport(
+            cropEn,
+            top.mandiNameEn,
+            top.modalPrice,
+            top.minPrice,
+            top.maxPrice,
+            unitLabel,
+            top.priceDate,
+            top.dataSource,
+          ),
+        );
+        linesHi.push(
+          LOCALIZED_STRINGS.hi!.priceReport(
+            top.commodityNameHi,
+            top.mandiNameHi,
+            top.modalPrice,
+            top.minPrice,
+            top.maxPrice,
+            unitLabel,
+            top.priceDate,
+            top.dataSource,
+          ),
+        );
+        linesPa.push(
+          LOCALIZED_STRINGS.pa!.priceReport(
+            top.commodityNamePa || top.commodityNameEn,
+            top.mandiNamePa || top.mandiNameEn,
+            top.modalPrice,
+            top.minPrice,
+            top.maxPrice,
+            unitLabel,
+            top.priceDate,
+            top.dataSource,
+          ),
+        );
+      }
+    }
+
+    const localizedLines = langKey === 'hi' ? linesHi : langKey === 'pa' ? linesPa : linesEn;
+    return {
+      transcript: queryText,
+      detectedLanguage: langMeta.bcp47,
+      languageSupportTier: langMeta.uiCoverage,
+      intent: 'MULTI_COMMODITY_PRICE_INQUIRY',
+      extractedEntities: entities,
+      priceRecords: combinedRecords,
+      responseText: localizedLines.join(' '),
+      responseTextHi: linesHi.join(' '),
+      responseTextPa: linesPa.join(' '),
+      audioBase64: null,
+      source: combinedRecords[0]?.dataSource || 'Agmarknet / data.gov.in',
+      reportingDate: combinedRecords[0]?.priceDate || null,
+      aiServiceStatus: isGnaniConfigured() ? 'GNANI_LIVE' : 'TEXT_AND_BROWSER_SPEECH',
+      isLiveGnaniConnected: isGnaniConfigured(),
+      engineNotice: `Multi-commodity verified lookup (${matchedCropList.map((c) => c.code).join(', ')}).`,
+      relatedQueries: getSuggestions(langKey),
+      requestedLocationUnavailable: combinedRecords.length === 0 && matchedMandis.length > 0,
+      backendLatencyMs: Date.now() - startedMs,
+    };
+  }
+
+  // 5. Shared Canonical Comparison Path (when comparing markets)
   if (isCompareIntent || matchedMandis.length >= 2) {
     const cmp = await compareMarkets({
       commodityCode: matchedCrop,
@@ -351,7 +788,7 @@ export async function buildVoiceResponse(
     }
   }
 
-  // 5. Strict Single-Commodity / Requested-Location Price Lookup (NO silent drop of requested mandi)
+  // 6. Strict Single-Commodity / Requested-Location Price Lookup (NO silent drop of requested mandi)
   const commodityObj = await marketRepository.getCommodityByCode(matchedCrop);
   const cropDisplay =
     langKey === 'hi'

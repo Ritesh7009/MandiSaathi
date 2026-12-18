@@ -13,6 +13,7 @@ import {
   computeDevPackManifestSha,
 } from '../../src/db/seedServiceJourneys.ts';
 import { ENV } from '../config/env.ts';
+import { geminiNavigatorClient } from '../integrations/geminiClient.ts';
 import type { LifecycleStatus, PackScope } from '../types/serviceTypes.ts';
 import { canTransitionLifecycle } from './journeyRegistryService.ts';
 
@@ -468,6 +469,20 @@ export class KnowledgeIngestionService {
 
     if (sections.length === 0) {
       return { ok: false, error: 'Document yielded zero extractable text sections.' };
+    }
+
+    // Generate embeddings at most once per chunk during draft ingestion if configured (free-tier safe fallback to FTS)
+    if (geminiNavigatorClient.isEmbeddingConfigured()) {
+      for (const sec of sections) {
+        if (!sec.embeddingJson) {
+          const embRes = await geminiNavigatorClient.embedText(`${sec.heading || ''}\n${sec.relevantText}`);
+          if (embRes.ok) {
+            sec.embeddingJson = embRes.values;
+          } else {
+            break;
+          }
+        }
+      }
     }
 
     const checksumSha = crypto

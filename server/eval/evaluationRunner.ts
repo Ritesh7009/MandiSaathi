@@ -7,6 +7,7 @@ import { serviceEvalRuns } from '../../src/db/schema.ts';
 import { ENV } from '../config/env.ts';
 import {
   GeminiNavigatorClient,
+  getGeminiBudgetStatus,
   type GeminiErrorCode,
   type GeminiInteractionAdapter,
   type GeminiUsageStats,
@@ -14,6 +15,8 @@ import {
   type NluExtractionOutput,
 } from '../integrations/geminiClient.ts';
 import { DEV_JOURNEY_CODE, DEV_PACK_VERSION } from '../../src/db/seedServiceJourneys.ts';
+import { buildDeterministicGroundedSummary } from '../services/claimVerificationService.ts';
+import { knowledgeIngestionService } from '../services/knowledgeIngestionService.ts';
 import { knowledgeRetrievalService } from '../services/knowledgeRetrievalService.ts';
 import { ServiceOrchestrator } from '../services/serviceOrchestrator.ts';
 
@@ -92,6 +95,11 @@ export interface EvalMetricsSummary {
   p95LatencyMs: number;
   observedCostPerCompletedJourneyUsd: number | null;
   providerFailureRecoveryRate: number | null;
+  deterministicNluSkipCount: number;
+  knowledgeCacheHitCount: number;
+  geminiCallCount: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
   externalUnseenTrackNote: string;
 }
 
@@ -295,6 +303,7 @@ export async function runServiceEvaluation(options: {
   let failureTotal = 0;
   let completedJourneys = 0;
   const tokenUsages: GeminiUsageStats[] = [];
+  const budgetBefore = getGeminiBudgetStatus();
 
   const scenarioResults: ScenarioEvalOutcome[] = [];
 
@@ -321,24 +330,45 @@ export async function runServiceEvaluation(options: {
 
       if (options.mode === 'BASELINE_FAQ') {
         const queryText = scenario.turns.map((t) => t.text).join(' ');
-        const hits = await knowledgeRetrievalService.retrieve({
-          callerScope: 'PUBLIC_OPEN',
-          journeyCode,
-          queryText,
-          limit: 3,
-        });
+        const latestPack = await knowledgeIngestionService.getLatestPublishedPackForJourney(journeyCode);
+        const hits = await knowledgeRetrievalService.retrieve(
+          latestPack
+            ? {
+                callerScope: 'PINNED_SESSION',
+                pinnedPackId: latestPack.pack.id,
+                journeyCode,
+                queryText,
+                limit: 3,
+              }
+            : {
+                callerScope: 'PUBLIC_OPEN',
+                journeyCode,
+                queryText,
+                limit: 3,
+              },
+        );
+        const faqSummary = buildDeterministicGroundedSummary(hits, scenario.language);
         const latencyMs = Math.max(1, Date.now() - startMs);
         latencies.push(latencyMs);
+
+        const faqClaims = faqSummary.claimVerifications;
+        const faqSupported = faqClaims.filter((c) => c.verifiedSupported).length;
+        supportedClaims += faqSupported;
+        totalClaims += faqClaims.length;
 
         const expectedEntities = Object.keys(scenario.expectedFacts || {});
         entityTotal += expectedEntities.length;
         if (scenario.expectedPathwayCode !== undefined) pathwayTotal += 1;
         if (scenario.expectedMissingDocCodes !== undefined) checklistTotal += 1;
+
+        let faqRefusalMatched: boolean | null = null;
         if (
           scenario.category === 'OUT_OF_SCOPE_REFUSAL' ||
           scenario.category === 'INSUFFICIENT_EVIDENCE'
         ) {
           refusalTotal += 1;
+          faqRefusalMatched = hits.length === 0 || /does not contain enough|अधिकार|उपलब्ध नहीं/i.test(faqSummary.replyText);
+          if (faqRefusalMatched) refusalCorrect += 1;
         }
         if (scenario.category === 'PROVIDER_FAILURE_RECOVERY') {
           failureTotal += 1;
@@ -346,26 +376,33 @@ export async function runServiceEvaluation(options: {
         }
         if (scenario.isCodeMixed) codeMixedTotal += 1;
 
+        // Single-turn retrieval FAQ cannot track multi-turn slots, pathway selection, or personalized checklists
+        const baselinePassed =
+          expectedEntities.length === 0 &&
+          scenario.expectedPathwayCode == null &&
+          (scenario.expectedMissingDocCodes || []).length === 0 &&
+          faqRefusalMatched === true;
+        if (baselinePassed && scenario.category !== 'PROVIDER_FAILURE_RECOVERY') {
+          completedJourneys += 1;
+        }
+
         scenarioResults.push({
           scenarioId: scenario.id,
           split: scenario.split,
           category: scenario.category,
           isCodeMixed: scenario.isCodeMixed,
-          passed: false,
+          passed: baselinePassed,
           latencyMs,
           pathwayMatched: scenario.expectedPathwayCode === undefined ? null : false,
           checklistMatched: scenario.expectedMissingDocCodes === undefined ? null : false,
           entityMatchedRatio: expectedEntities.length > 0 ? 0 : null,
-          refusalOrEscalationMatched:
-            scenario.category === 'OUT_OF_SCOPE_REFUSAL' || scenario.category === 'INSUFFICIENT_EVIDENCE'
-              ? false
-              : null,
+          refusalOrEscalationMatched: faqRefusalMatched,
           providerFailureRecovered:
             scenario.category === 'PROVIDER_FAILURE_RECOVERY' ? true : null,
-          supportedClaims: 0,
-          totalClaims: 0,
+          supportedClaims: faqSupported,
+          totalClaims: faqClaims.length,
           notes: [
-            `Baseline retrieval-only mode returned ${hits.length} public chunks; lacks multi-turn intake, checklist state machine, or case-file generation.`,
+            `Real FAQ retrieval returned ${hits.length} chunks and ${faqSupported}/${faqClaims.length} verbatim claims; single-turn FAQ lacks multi-turn intake, pathway selection, or personalized checklist tracking.`,
           ],
         });
         continue;
@@ -440,6 +477,17 @@ export async function runServiceEvaluation(options: {
                 supportedClaims += 1;
               }
             }
+          }
+          if (
+            scenario.category === 'PROVIDER_FAILURE_RECOVERY' &&
+            snapshot.uncertaintyFlag &&
+            snapshot.currentStage !== 'CASE_FILE_GENERATED' &&
+            /(quota|exhausted|timeout|unavailable|limit|excerpts|checklist|failed|error)/i.test(
+              snapshot.uncertaintyReason || '',
+            )
+          ) {
+            cleanProviderFailureCount += 1;
+            notes.push(`Graceful deterministic fallback surfaced: ${snapshot.uncertaintyReason}`);
           }
         }
       }
@@ -605,6 +653,10 @@ export async function runServiceEvaluation(options: {
     }
   }
 
+  const budgetAfter = getGeminiBudgetStatus();
+  const totalInputTokens = measuredUsages.reduce((acc, u) => acc + (u.inputTokens || 0), 0);
+  const totalOutputTokens = measuredUsages.reduce((acc, u) => acc + (u.outputTokens || 0), 0);
+
   const metrics: EvalMetricsSummary = {
     datasetSplit: options.datasetSplit,
     executionType: options.executionType,
@@ -638,6 +690,11 @@ export async function runServiceEvaluation(options: {
     observedCostPerCompletedJourneyUsd: observedCost,
     providerFailureRecoveryRate:
       failureTotal > 0 ? Number((failureRecovered / failureTotal).toFixed(4)) : null,
+    deterministicNluSkipCount: Math.max(0, budgetAfter.deterministicSkips - budgetBefore.deterministicSkips),
+    knowledgeCacheHitCount: Math.max(0, budgetAfter.knowledgeCacheHits - budgetBefore.knowledgeCacheHits),
+    geminiCallCount: Math.max(0, budgetAfter.requestsUsed - budgetBefore.requestsUsed),
+    totalInputTokens,
+    totalOutputTokens,
     externalUnseenTrackNote:
       'Billion Voices Reality Test (5%) is an unseen organizer-administered evaluation and is intentionally excluded from in-repo benchmark claims.',
   };

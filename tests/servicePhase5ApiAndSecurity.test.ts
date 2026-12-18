@@ -195,4 +195,56 @@ describe('Phase 5 — Service Navigator REST API, Cookie Security, Concurrency &
       .set('Cookie', [cookie]);
     expect(postRevoke.status).toBe(401);
   });
+
+  it('enforces Cache-Control: no-store on private endpoints, validates malformed JSON cleanly, and rejects forged draftId confirmation', async () => {
+    const app = createApp();
+    const createRes = await request(app)
+      .post('/api/v1/service/sessions')
+      .set('X-Requested-With', 'MandiSaathi')
+      .send({ language: 'hi' });
+    expect(createRes.status).toBe(201);
+    expect(createRes.headers['cache-control']).toContain('no-store');
+    const cookie = (createRes.headers['set-cookie']?.[0] || '').split(';')[0]!;
+    const sid = createRes.body.snapshot.sessionPublicId;
+
+    // Submitting a forged draftId must be rejected cleanly with 400
+    const forgedDraftRes = await request(app)
+      .post(`/api/v1/service/sessions/${sid}/turns/message`)
+      .set('Cookie', [cookie])
+      .set('X-Requested-With', 'MandiSaathi')
+      .send({
+        text: 'Mera Punjab mein gehu hai',
+        language: 'hi',
+        expectedVersion: 1,
+        confirmedByUser: true,
+        draftId: 'forged-draft-id-999',
+      });
+    expect(forgedDraftRes.status).toBe(400);
+    expect(forgedDraftRes.body.error).toBe('INVALID_VOICE_DRAFT');
+
+    // Sending valid confirmed text works cleanly via deterministic NLU without GEMINI_API_KEY
+    const msgRes = await request(app)
+      .post(`/api/v1/service/sessions/${sid}/turns/message`)
+      .set('Cookie', [cookie])
+      .set('X-Requested-With', 'MandiSaathi')
+      .send({
+        text: 'पंजाब लुधियाना में अपनी ज़मीन पर गेहूँ बेचना है',
+        language: 'hi',
+        expectedVersion: 1,
+        confirmedByUser: true,
+      });
+    expect(msgRes.status).toBe(200);
+    expect(msgRes.headers['cache-control']).toContain('no-store');
+    expect(msgRes.body.snapshot.collectedFacts.state?.value).toBe('Punjab');
+    expect(msgRes.body.snapshot.collectedFacts.cropType?.value).toBe('Wheat');
+
+    // Malformed JSON payload returns clean 400 JSON without stack trace leak
+    const badJson = await request(app)
+      .post('/api/v1/service/sessions')
+      .set('X-Requested-With', 'MandiSaathi')
+      .set('Content-Type', 'application/json')
+      .send('{"language": ');
+    expect(badJson.status).toBe(400);
+    expect(badJson.body.error).toBe('INVALID_JSON');
+  });
 });

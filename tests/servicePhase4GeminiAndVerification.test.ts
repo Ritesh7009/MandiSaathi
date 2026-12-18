@@ -194,4 +194,99 @@ describe('Phase 4 — Configurable Gemini Client, PII Redaction & Passage-Level 
     expect(hallucinatedReport.unsupportedClaimCount).toBe(1);
     expect(hallucinatedReport.safeReplyText).not.toContain('5000');
   });
+
+  it('rejects negation inversions, omitted conditionals, and conflicting passages while deterministic NLU skips unnecessary LLM calls', async () => {
+    const { tryDeterministicNlu } = await import('../server/services/deterministicNlu.ts');
+    const detHi = tryDeterministicNlu({
+      redactedUserText: 'मेरा जिला लुधियाना पंजाब है और अपनी ज़मीन पर गेहूँ बेचना है, आधार और बैंक खाता लिंक है',
+      language: 'hi',
+      journey: DEV_FARMER_PROCUREMENT_CONFIG,
+      expectedNextSlot: DEV_FARMER_PROCUREMENT_CONFIG.intakeSlots[0] || null,
+    });
+    expect(detHi.matched).toBe(true);
+    expect(detHi.sufficientWithoutLlm).toBe(true);
+    expect(detHi.data?.extractedSlots.state).toBe('Punjab');
+    expect(detHi.data?.extractedSlots.district).toBe('Ludhiana');
+    expect(detHi.data?.extractedSlots.cropType).toBe('Wheat');
+    expect(detHi.data?.extractedSlots.cultivatorType).toBe('OWNER');
+
+    // Negation inversion must fail verification
+    const mandatoryChunk: RetrievedChunkResult = {
+      ...SAMPLE_CHUNK,
+      relevantText: 'Bank account Aadhaar seeding is mandatory for all procurement DBT transfers.',
+    };
+    const invertedClaim = verifyClaimsAgainstPassages(
+      {
+        replyText: 'Bank account seeding is not required for procurement transfers.',
+        claims: [
+          {
+            statement: 'Bank account Aadhaar seeding is not required for procurement DBT transfers.',
+            citedSourceId: SAMPLE_CHUNK.sourceId,
+            citedSection: SAMPLE_CHUNK.pageOrSection,
+            verbatimAnchorPhrase: 'Bank account Aadhaar seeding',
+          },
+        ],
+        insufficientEvidence: false,
+      },
+      [mandatoryChunk],
+      'en',
+    );
+    expect(invertedClaim.allSupported).toBe(false);
+
+    // Omitted conditional constraint must fail verification
+    const conditionalChunk: RetrievedChunkResult = {
+      ...SAMPLE_CHUNK,
+      relevantText: 'Registered lease agreement is required only if the farmer is a tenant cultivator.',
+    };
+    const omittedCondition = verifyClaimsAgainstPassages(
+      {
+        replyText: 'Registered lease agreement is required for everyone.',
+        claims: [
+          {
+            statement: 'Registered lease agreement is required for farmers.',
+            citedSourceId: SAMPLE_CHUNK.sourceId,
+            citedSection: SAMPLE_CHUNK.pageOrSection,
+            verbatimAnchorPhrase: 'Registered lease agreement is required',
+          },
+        ],
+        insufficientEvidence: false,
+      },
+      [conditionalChunk],
+      'en',
+    );
+    expect(omittedCondition.allSupported).toBe(false);
+
+    // Conflicting passages flagged cleanly
+    const conflictA: RetrievedChunkResult = {
+      ...SAMPLE_CHUNK,
+      sourceId: 'DOC-A',
+      heading: 'Land Record Proof',
+      relevantText: 'Original Jamabandi copy is mandatory at registration.',
+    };
+    const conflictB: RetrievedChunkResult = {
+      ...SAMPLE_CHUNK,
+      chunkId: 102,
+      sourceId: 'DOC-B',
+      heading: 'Land Record Proof',
+      relevantText: 'Original Jamabandi copy is not required if digital revenue extract is fetched.',
+    };
+    const conflictReport = verifyClaimsAgainstPassages(
+      {
+        replyText: 'Original Jamabandi copy is mandatory.',
+        claims: [
+          {
+            statement: 'Original Jamabandi copy is mandatory at registration.',
+            citedSourceId: 'DOC-A',
+            citedSection: conflictA.pageOrSection,
+            verbatimAnchorPhrase: 'Original Jamabandi copy is mandatory',
+          },
+        ],
+        insufficientEvidence: false,
+      },
+      [conflictA, conflictB],
+      'en',
+    );
+    expect(conflictReport.passageConflictDetected).toBe(true);
+    expect(conflictReport.allSupported).toBe(false);
+  });
 });

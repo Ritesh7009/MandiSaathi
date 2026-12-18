@@ -14,6 +14,12 @@ import { auth, isFirebaseAuthConfigured, signInWithGoogle, logOut } from '../lib
 import type { User as FirebaseUser } from 'firebase/auth';
 import { useWebCmdPage } from '../services/webcmdBridge';
 import { getCachedPrices, clearOfflineCache } from '../services/offlineStorage';
+import { serviceApi } from '../services/serviceApi';
+import {
+  clearLocalServiceDraft,
+  getStoredActiveSessionId,
+  setStoredActiveSessionId,
+} from '../utils/serviceOfflineDrafts';
 import {
   Globe,
   MagnifyingGlass,
@@ -42,6 +48,11 @@ export const Settings: React.FC = () => {
   const [cachedCount, setCachedCount] = useState<number>(0);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(() => auth?.currentUser ?? null);
   const [authBusy, setAuthBusy] = useState<boolean>(false);
+  const [activeServiceSessionId, setActiveServiceSessionId] = useState<string | null>(() =>
+    getStoredActiveSessionId(),
+  );
+  const [servicePrivacyBusy, setServicePrivacyBusy] = useState<boolean>(false);
+  const [confirmDeleteServiceOpen, setConfirmDeleteServiceOpen] = useState<boolean>(false);
 
   useEffect(() => {
     if (!auth) return;
@@ -122,6 +133,61 @@ export const Settings: React.FC = () => {
       showToast({ body: 'Signed out cleanly.', type: 'info' });
     } finally {
       setAuthBusy(false);
+    }
+  };
+
+  const handleRevokeServiceSession = async () => {
+    if (!activeServiceSessionId) return;
+    setServicePrivacyBusy(true);
+    try {
+      await serviceApi.revokeSession(activeServiceSessionId);
+      setStoredActiveSessionId(null);
+      clearLocalServiceDraft(activeServiceSessionId);
+      setActiveServiceSessionId(null);
+      showToast({
+        body:
+          language === 'hi'
+            ? 'नागरिक सेवा सत्र एक्सेस बंद कर दिया गया।'
+            : language === 'pa'
+            ? 'ਸੇਵਾ ਸੈਸ਼ਨ ਪਹੁੰਚ ਬੰਦ ਕਰ ਦਿੱਤੀ ਗਈ।'
+            : 'Service session access revoked.',
+        type: 'info',
+      });
+    } catch (err) {
+      showToast({
+        body: err instanceof Error ? err.message : 'Unable to revoke session.',
+        type: 'info',
+      });
+    } finally {
+      setServicePrivacyBusy(false);
+    }
+  };
+
+  const handleDeleteServiceSession = async () => {
+    if (!activeServiceSessionId) return;
+    setServicePrivacyBusy(true);
+    try {
+      await serviceApi.deleteSession(activeServiceSessionId);
+      setStoredActiveSessionId(null);
+      clearLocalServiceDraft(activeServiceSessionId);
+      setActiveServiceSessionId(null);
+      setConfirmDeleteServiceOpen(false);
+      showToast({
+        body:
+          language === 'hi'
+            ? 'सेवा सत्र और सारा इतिहास स्थायी रूप से हटा दिया गया।'
+            : language === 'pa'
+            ? 'ਸੇਵਾ ਸੈਸ਼ਨ ਅਤੇ ਇਤਿਹਾਸ ਪੱਕੇ ਤੌਰ ਤੇ ਮਿਟਾ ਦਿੱਤਾ ਗਿਆ।'
+            : 'Service session and history permanently deleted.',
+        type: 'info',
+      });
+    } catch (err) {
+      showToast({
+        body: err instanceof Error ? err.message : 'Unable to delete session.',
+        type: 'info',
+      });
+    } finally {
+      setServicePrivacyBusy(false);
     }
   };
 
@@ -572,6 +638,112 @@ export const Settings: React.FC = () => {
                 onClick={handleClearCache}
               />
             </div>
+          </div>
+        </Card>
+      </div>
+
+      {/* Citizen Service Session Privacy & Data Erasure */}
+      <div id="service-privacy" data-testid="service-privacy-settings">
+        <Card padding={5} className="bg-surface">
+          <div className="space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-surface-subtle border border-line text-ink shrink-0">
+                <ShieldCheck weight="duotone" className="w-5 h-5 text-canopy dark:text-canopy-bright" />
+              </div>
+              <div className="space-y-0.5">
+                <h2 className="font-display font-semibold text-base text-ink">
+                  {language === 'hi'
+                    ? 'नागरिक सेवा सत्र गोपनीयता और डेटा हटाना'
+                    : language === 'pa'
+                    ? 'ਨਾਗਰਿਕ ਸੇਵਾ ਸੈਸ਼ਨ ਗੋਪਨੀਯਤਾ ਅਤੇ ਡੇਟਾ ਮਿਟਾਉਣਾ'
+                    : 'Citizen Service Session Privacy & Data Control'}
+                </h2>
+                <p className="text-xs text-ink-muted leading-relaxed">
+                  {activeServiceSessionId
+                    ? language === 'hi'
+                      ? `सक्रिय सेवा सत्र (#${activeServiceSessionId.slice(-6)}) के लिए एक्सेस बंद करें या सारा इतिहास स्थायी रूप से हटाएं।`
+                      : language === 'pa'
+                      ? `ਸਰਗਰਮ ਸੇਵਾ ਸੈਸ਼ਨ (#${activeServiceSessionId.slice(-6)}) ਦੀ ਪਹੁੰਚ ਬੰਦ ਕਰੋ ਜਾਂ ਸਾਰਾ ਇਤਿਹਾਸ ਮਿਟਾਓ।`
+                      : `Revoke access or permanently erase conversation history and prepared case summaries for your active session (#${activeServiceSessionId.slice(-6)}).`
+                    : language === 'hi'
+                    ? 'इस ब्राउज़र में अभी कोई सक्रिय नागरिक सेवा सत्र नहीं है।'
+                    : language === 'pa'
+                    ? 'ਇਸ ਬ੍ਰਾਊਜ਼ਰ ਵਿੱਚ ਫਿਲਹਾਲ ਕੋਈ ਸਰਗਰਮ ਸੇਵਾ ਸੈਸ਼ਨ ਨਹੀਂ ਹੈ।'
+                    : 'No active citizen service session is stored in this browser right now.'}
+                </p>
+              </div>
+            </div>
+
+            {activeServiceSessionId && (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    data-testid="revoke-session-btn"
+                    disabled={servicePrivacyBusy || !isOnline}
+                    onClick={() => void handleRevokeServiceSession()}
+                    className="min-h-[44px] px-4 py-2 rounded-xl border border-line-strong bg-surface-subtle text-xs sm:text-sm font-semibold text-ink cursor-pointer disabled:opacity-50"
+                  >
+                    {language === 'hi'
+                      ? 'सत्र एक्सेस बंद करें'
+                      : language === 'pa'
+                      ? 'ਸੈਸ਼ਨ ਪਹੁੰਚ ਬੰਦ ਕਰੋ'
+                      : 'Revoke Session Access'}
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="delete-session-btn"
+                    disabled={servicePrivacyBusy || !isOnline}
+                    onClick={() => setConfirmDeleteServiceOpen(true)}
+                    className="min-h-[44px] px-4 py-2 rounded-xl border border-danger/35 bg-danger-soft text-xs sm:text-sm font-semibold text-danger inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash weight="duotone" className="w-4 h-4" />
+                    <span>
+                      {language === 'hi'
+                        ? 'मेरा सेवा सत्र और इतिहास हटाएं'
+                        : language === 'pa'
+                        ? 'ਮੇਰਾ ਸੇਵਾ ਸੈਸ਼ਨ ਅਤੇ ਡੇਟਾ ਮਿਟਾਓ'
+                        : 'Delete My Session & Data'}
+                    </span>
+                  </button>
+                </div>
+
+                {confirmDeleteServiceOpen && (
+                  <div className="rounded-xl border border-danger/35 bg-danger-soft p-3.5 space-y-2.5 text-xs">
+                    <p className="text-danger font-medium">
+                      {language === 'hi'
+                        ? 'क्या आप वाकई अपना सेवा सत्र, बातचीत और केस फ़ाइल स्थायी रूप से हटाना चाहते हैं?'
+                        : language === 'pa'
+                        ? 'ਕੀ ਤੁਸੀਂ ਪੱਕੇ ਤੌਰ ਤੇ ਆਪਣਾ ਸੇਵਾ ਸੈਸ਼ਨ ਅਤੇ ਕੇਸ ਫਾਈਲ ਮਿਟਾਉਣਾ ਚਾਹੁੰਦੇ ਹੋ?'
+                        : 'Permanently delete your service session, conversation history, and prepared case summary?'}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid="confirm-delete-session-btn"
+                        disabled={servicePrivacyBusy}
+                        onClick={() => void handleDeleteServiceSession()}
+                        className="min-h-[44px] px-4 rounded-lg bg-danger text-white font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        {language === 'hi'
+                          ? 'हाँ, स्थायी रूप से हटाएं'
+                          : language === 'pa'
+                          ? 'ਹਾਂ, ਪੱਕੇ ਤੌਰ ਤੇ ਮਿਟਾਓ'
+                          : 'Confirm Permanent Delete'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteServiceOpen(false)}
+                        className="min-h-[44px] px-4 rounded-lg border border-line bg-surface text-ink cursor-pointer"
+                      >
+                        {t('cancel')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </Card>
       </div>

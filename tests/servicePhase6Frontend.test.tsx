@@ -4,9 +4,14 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AstryxRootProvider } from '../frontend/src/components/AstryxRootProvider';
 import { LanguageProvider } from '../frontend/src/context/LanguageContext';
+import { ThemeProvider } from '../frontend/src/context/ThemeContext';
 import { NetworkProvider } from '../frontend/src/context/NetworkContext';
 import { ServiceNavigator } from '../frontend/src/pages/ServiceNavigator';
+import { Settings } from '../frontend/src/pages/Settings';
+import { Home } from '../frontend/src/pages/Home';
+import { setStoredActiveSessionId } from '../frontend/src/utils/serviceOfflineDrafts';
 import { VoiceTranscriptConfirmBar } from '../frontend/src/components/service/VoiceTranscriptConfirmBar';
 import { ReadinessChecklistPanel } from '../frontend/src/components/service/ReadinessChecklistPanel';
 import { CaseFileAndReferralView } from '../frontend/src/components/service/CaseFileAndReferralView';
@@ -18,11 +23,15 @@ function renderWithProviders(ui: React.ReactElement) {
   });
   return render(
     <QueryClientProvider client={client}>
-      <LanguageProvider>
-        <NetworkProvider>
-          <MemoryRouter>{ui}</MemoryRouter>
-        </NetworkProvider>
-      </LanguageProvider>
+      <ThemeProvider>
+        <LanguageProvider>
+          <NetworkProvider>
+            <MemoryRouter>
+              <AstryxRootProvider>{ui}</AstryxRootProvider>
+            </MemoryRouter>
+          </NetworkProvider>
+        </LanguageProvider>
+      </ThemeProvider>
     </QueryClientProvider>,
   );
 }
@@ -60,7 +69,7 @@ const sampleSnapshot: ServiceSessionSnapshot = {
   },
   readinessSummary: {
     readinessStatus: 'MISSING_REQUIRED_INFO',
-    readinessScopeNoteEn: 'Self-reported preparation summary — not government verified.',
+    readinessScopeNoteEn: 'Preparation summary based on your answers — not government verified.',
     readinessScopeNoteHi: 'स्व-घोषित सारांश',
     checklist: [
       {
@@ -118,7 +127,7 @@ const sampleSnapshot: ServiceSessionSnapshot = {
       turnNumber: 1,
       inputMode: 'VOICE_CONFIRMED',
       redactedUserText: 'Mera aadhaar linked hai',
-      providerConfidence: 0.91,
+      providerConfidence: null,
       confirmedAt: '2026-12-18T10:00:00.000Z',
       stageBefore: 'INFO_COLLECTION',
       stageAfter: 'USER_CONFIRMATION',
@@ -147,7 +156,7 @@ const sampleSnapshot: ServiceSessionSnapshot = {
   updatedAt: '2026-12-18T10:00:00.000Z',
 };
 
-describe('Phase 6: Citizen Service Navigator Frontend Components', () => {
+describe('Phase 6: Citizen Service Navigator Redesigned Frontend Components', () => {
   beforeEach(() => {
     localStorage.clear();
     localStorage.setItem('mandisaathi_lang', 'en');
@@ -185,17 +194,18 @@ describe('Phase 6: Citizen Service Navigator Frontend Components', () => {
     expect(screen.getByText(/SERVICE_NAVIGATOR_ENABLED is disabled/i)).toBeInTheDocument();
   });
 
-  it('VoiceTranscriptConfirmBar requires explicit citizen review and never auto-commits edited text', async () => {
+  it('VoiceTranscriptConfirmBar hides technical confidence jargon, shows friendly PII notice, and requires explicit confirmation', async () => {
     const onConfirm = vi.fn().mockResolvedValue(undefined);
     const onDiscard = vi.fn();
 
     renderWithProviders(
       <VoiceTranscriptConfirmBar
         draft={{
+          draftId: 'draft-token-123',
           transcript: 'Mera aadhaar [REDACTED_AADHAAR] link hai aur zameen 2 acre hai',
           hadPiiRedactions: true,
           redactionCategories: ['AADHAAR'],
-          providerConfidence: 0.88,
+          providerConfidence: null,
           detectedLanguage: 'hi-IN',
           sttLatencyMs: 210,
           ambiguityDetected: false,
@@ -211,8 +221,8 @@ describe('Phase 6: Citizen Service Navigator Frontend Components', () => {
     );
 
     expect(screen.getByTestId('voice-transcript-confirm-bar')).toBeInTheDocument();
-    expect(screen.getByText(/88%/)).toBeInTheDocument();
-    expect(screen.getAllByText(/AADHAAR/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/Aadhaar \/ ID number/i)).toBeInTheDocument();
+    expect(screen.queryByText(/STT Provider Confidence/i)).not.toBeInTheDocument();
     expect(onConfirm).not.toHaveBeenCalled();
 
     const textarea = screen.getByTestId('voice-draft-textarea') as HTMLTextAreaElement;
@@ -226,7 +236,7 @@ describe('Phase 6: Citizen Service Navigator Frontend Components', () => {
     });
   });
 
-  it('ReadinessChecklistPanel distinguishes Confirmed (Citizen-Reported) vs Missing without false government verification claims and opens citations', () => {
+  it('ReadinessChecklistPanel displays friendly status labels without raw backend enums and opens collapsible citations', () => {
     renderWithProviders(
       <ReadinessChecklistPanel
         session={sampleSnapshot}
@@ -246,11 +256,16 @@ describe('Phase 6: Citizen Service Navigator Frontend Components', () => {
       />,
     );
 
-    expect(screen.getAllByText(/Self-reported preparation summary/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/not official government verification/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/Confirmed \(Citizen-Reported\)/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText(/Missing Required Item/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.queryByText(/READY_WITH_ALL_DOCS/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Step 4 of 5/i)).toBeInTheDocument();
+    expect(screen.getByText(/Details or documents still needed/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Available$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Still needed$/i)).toBeInTheDocument();
+
+    // Ensure raw backend enums never leak into citizen-facing UI
+    expect(screen.queryByText(/USER_CONFIRMATION/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/MISSING_REQUIRED_INFO/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/SELF_REPORTED_READY_FOR_SUBMISSION/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/CONFIRMED_CONVERSATIONAL/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('toggle-citations-drawer'));
     const drawer = screen.getByTestId('citations-drawer-content');
@@ -258,7 +273,7 @@ describe('Phase 6: Citizen Service Navigator Frontend Components', () => {
     expect(within(drawer).getByText(/DEV_PROC_DOC_01/)).toBeInTheDocument();
   });
 
-  it('CaseFileAndReferralView warns on local offline draft version conflict and allows clearing draft', () => {
+  it('CaseFileAndReferralView omits destructive delete/revoke controls and handles offline draft conflicts cleanly', () => {
     const onDiscardDraft = vi.fn();
 
     renderWithProviders(
@@ -278,8 +293,6 @@ describe('Phase 6: Citizen Service Navigator Frontend Components', () => {
         composerText="New unsent note"
         onGenerateCaseFile={vi.fn().mockResolvedValue(null)}
         onEscalate={vi.fn().mockResolvedValue(null)}
-        onRevokeSession={vi.fn().mockResolvedValue(undefined)}
-        onDeleteSession={vi.fn().mockResolvedValue(undefined)}
         onSaveOfflineDraft={vi.fn()}
         onApplyOfflineDraft={vi.fn()}
         onDiscardOfflineDraft={onDiscardDraft}
@@ -287,12 +300,39 @@ describe('Phase 6: Citizen Service Navigator Frontend Components', () => {
     );
 
     expect(screen.getByTestId('draft-conflict-warning')).toBeInTheDocument();
-    expect(screen.getByText(/base v2 · server v4/i)).toBeInTheDocument();
+    expect(screen.getByTestId('manage-privacy-settings-link')).toHaveAttribute(
+      'href',
+      '/settings#service-privacy',
+    );
+    expect(screen.queryByTestId('delete-session-btn')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('revoke-session-btn')).not.toBeInTheDocument();
+
     fireEvent.click(screen.getByTestId('discard-offline-draft-btn'));
     expect(onDiscardDraft).toHaveBeenCalledTimes(1);
   });
 
-  it('ServiceNavigator displays DEV DEMO banner when enabled, creates a session, edits a fact deterministically, and generates a printable Case File link', async () => {
+  it('Settings hosts Citizen Service Session Privacy revoke & permanent deletion controls cleanly', () => {
+    setStoredActiveSessionId('svc-sess-demo-1');
+    renderWithProviders(<Settings />);
+
+    const privacySection = screen.getByTestId('service-privacy-settings');
+    expect(privacySection).toBeInTheDocument();
+    expect(within(privacySection).getByTestId('revoke-session-btn')).toBeInTheDocument();
+    expect(within(privacySection).getByTestId('delete-session-btn')).toBeInTheDocument();
+  });
+
+  it('Home exposes prominent voice-first Citizen Service Navigator entry banner', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response('[]', { status: 200 })),
+    );
+    renderWithProviders(<Home />);
+    const entry = await screen.findByTestId('home-service-navigator-entry');
+    expect(entry).toBeInTheDocument();
+    expect(screen.getByTestId('home-open-service-navigator-link')).toHaveAttribute('href', '/service');
+  });
+
+  it('ServiceNavigator displays clean friendly journey workspace, hides raw enums, and generates printable Case Summary link', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith('/api/v1/health')) {
@@ -352,15 +392,6 @@ describe('Phase 6: Citizen Service Navigator Frontend Components', () => {
       if (url.endsWith('/api/v1/service/sessions') && init?.method === 'POST') {
         return new Response(JSON.stringify({ snapshot: sampleSnapshot }), { status: 201 });
       }
-      if (url.includes('/facts') && init?.method === 'PATCH') {
-        return new Response(
-          JSON.stringify({
-            snapshot: { ...sampleSnapshot, version: 5 },
-            replayedFromIdempotency: false,
-          }),
-          { status: 200 },
-        );
-      }
       if (url.includes('/confirm') && init?.method === 'POST') {
         return new Response(
           JSON.stringify({
@@ -383,7 +414,7 @@ describe('Phase 6: Citizen Service Navigator Frontend Components', () => {
                 sourceDocVersions: sampleSnapshot.sourceDocVersions,
               },
               readinessStatus: 'SELF_REPORTED_READY_FOR_SUBMISSION',
-              readinessScopeNoteEn: 'Self-reported preparation summary only.',
+              readinessScopeNoteEn: 'Preparation summary based on your answers.',
               readinessScopeNoteHi: 'स्व-घोषित तैयारी सारांश।',
               disclaimerText: 'Not an official government portal.',
               selectedPathwayCode: 'STANDARD_PORTAL',
@@ -426,12 +457,16 @@ describe('Phase 6: Citizen Service Navigator Frontend Components', () => {
     await waitFor(() => {
       expect(screen.getByTestId('readiness-checklist-panel')).toBeInTheDocument();
     });
+    expect(screen.getByText(/You \(Voice\)/i)).toBeInTheDocument();
+    expect(screen.queryByText(/VOICE_CONFIRMED/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/DEV_FARMER_PROCUREMENT_REGISTRATION/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('generate-case-file-btn'));
     await waitFor(() => {
       expect(screen.getByTestId('generated-case-file-card')).toBeInTheDocument();
     });
     expect(screen.getByText(/CASE-2026-DEMO01/)).toBeInTheDocument();
+    expect(screen.queryByText(/externalSubmissionVerified/)).not.toBeInTheDocument();
     expect(screen.getByTestId('printable-case-link')).toHaveAttribute(
       'href',
       '/api/v1/service/cases/CASE-2026-DEMO01?format=printable',
