@@ -258,7 +258,7 @@ describe('Phase 6: Citizen Service Navigator Redesigned Frontend Components', ()
 
     expect(screen.getByText(/Step 4 of 5/i)).toBeInTheDocument();
     expect(screen.getByText(/Details or documents still needed/i)).toBeInTheDocument();
-    expect(screen.getByText(/Available \(self-reported\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Available, according to your answer/i)).toBeInTheDocument();
     expect(screen.getByText(/^Still needed$/i)).toBeInTheDocument();
 
     // Ensure raw backend enums never leak into citizen-facing UI

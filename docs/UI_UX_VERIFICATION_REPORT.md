@@ -1,28 +1,28 @@
 # MandiSaathi — UI/UX & Accessibility Verification Report
 
-## 1. Final UI/UX Refinements (19 Dec 2026)
+## 1. EY PS1 Competition Optimization Refinements (19 Dec 2026)
 
-- **Voice-First Primary Action (`frontend/src/pages/ServiceNavigator.tsx`)**: Elevated the microphone button as the prominent full-width `52px` primary control above the secondary text input; deduplicated disclaimer text when the demo banner is already shown.
-- **Responsive Non-Truncating Stepper & Honest Labels (`frontend/src/components/service/ReadinessChecklistPanel.tsx`)**:
-  - Mobile progress bar (`Step X of 5`) paired with a 5-step non-truncating desktop grid (`Your Need`, `Your Details`, `Documents`, `Review`, `Summary`).
-  - Dynamic source drawer toggle labels: `View Demo Reference Sources` vs `View Approved Reference Sources` with `hi`/`pa` localization, document version, and pack classification.
-  - Plain localized ownership labels (`My own land`, `Rented / leased land`, `Sharecropped land`, `I'm not sure`) with `factsOpen` expanded only once facts exist.
-  - Honest status label for self-reported readiness: `Available (self-reported)` (`उपलब्ध (आपने बताया)`).
-- **Explicit Review & Missing-Details Gate (`frontend/src/components/service/CaseFileAndReferralView.tsx`)**:
-  - Disables `generate-case-file-btn` whenever required details remain (`session.nextPromptSlot`) with a calm localized explanation note.
-  - Adds explicit `review-confirm-checkbox` confirmation before generating the final Case Summary while keeping the Helpdesk / CSC Referral Summary accessible for partial or escalated cases.
-- **Print-Ready Case File HTML (`server/services/caseFileGenerator.ts`)**:
-  - Loads `'Noto Sans Devanagari'` and `'Noto Sans Gurmukhi'` fonts, adds `@page { size: A4; margin: 14mm; }` and `break-inside: avoid` print guards, humanizes all field/value/status/evidence labels (zero raw enums such as `<td>OWNER</td>` or `SELF_REPORTED_READY_FOR_SUBMISSION`), includes pack classification banner, `hi`/`pa` script notes, full source citations table with version, and `.no-print` Print button.
+- **Simplified Voice Assistance Mode (`frontend/src/components/service/SimplifiedVoiceAssistant.tsx` & `ServiceNavigator.tsx`)**:
+  - Switchable mid-session between `Standard View` and `Simplified Voice Mode` (persisted in `localStorage` under `mandisaathi_service_ui_mode`) with zero session loss.
+  - Simplified Mode presents one clear question at a time, `Step X of 5` progress bar, `68px` prominent microphone button, spoken prompt & checklist readout (`speechSynthesis` safely guarded with stop/cancel support), big friendly choices for boolean/enum questions (`My own land` / `Rented / leased / sharecropped land` / `Yes` / `No`), optional text fallback, `Need Help` referral trigger, and visible non-government authority disclosure.
+- **Plain Localized Prompts & Exact Status Labels (`src/db/seedServiceJourneys.ts`, `ReadinessChecklistPanel.tsx`)**:
+  - Replaced raw enum prompt `"Are you cultivating on your own family/titled land (OWNER) or leased/sharecropped land (TENANT_LEASE)?"` with `"Do you farm your own land or land rented/sharecropped from someone else?"`.
+  - Updated self-reported document availability label to **`Available, according to your answer`** (`उपलब्ध, आपके उत्तर के अनुसार` / `ਉਪਲਬਧ, ਤੁਹਾਡੇ ਜਵਾਬ ਅਨੁਸਾਰ`).
+- **Navigation Sync & Flicker Prevention (`Footer.tsx`, `useHealthCapabilities.ts`)**:
+  - Added synchronized `Service` and `Cases` links to the footer when `serviceNavigatorEnabled` is true.
+  - Cached last-known capability flags in `sessionStorage` to prevent menu flicker during asynchronous `/api/v1/health` fetches.
+- **13-Section Printable A4 Case File (`server/services/caseFileGenerator.ts`)**:
+  - Added `Original Citizen Request`, humanized `Service Pathway`, `Journey Version`, `Missing Documents & Unresolved Issues` section, and `"Available, according to your answer"` status wording without leaking raw enums (`OWNER`, `SELF_REPORTED_READY_FOR_SUBMISSION`, `CONFIRMED_CONVERSATIONAL`, `REQUIRES_CLARIFICATION`).
 
 ---
 
 ## 2. Verification Evidence & Honest Limitations
 
 ### Verified
-- `tests/servicePhase6Frontend.test.tsx`: **7/7 passed** (updated assertion for honest `Available (self-reported)` label; confirmed `generate-case-file-btn` stays disabled until `review-confirm-checkbox` is checked).
-- `tests/serviceFinalStabilization.test.ts`: verified printable HTML includes Devanagari/Gurmukhi fonts, `@page`, `My own land`, `Demo Reference Pack (Non-Official Preview)`, and zero leaked internal enums.
-- `npx tsc --noEmit -p frontend/tsconfig.json` & `lint_applet`: **0 errors**.
-- `compile_applet` (production build): **Build succeeded**.
+- `vitest.config.ts` dynamic workspace resolver + `npm test`: **13 passed files, 1 skipped (live provider gated), 57 passed / 0 failed** (including `tests/frontendComponents.test.tsx` 3/3 and `tests/servicePhase6Frontend.test.tsx` 7/7).
+- `npx tsc --noEmit -p tsconfig.json` & `npx tsc --noEmit -p frontend/tsconfig.json`: **0 errors**.
+- `compile_applet` (production build) & `lint_applet`: **succeeded cleanly**.
+- `npm ci --dry-run --no-audit --no-fund`: **exit 0**.
 
-### Honest Limitation (Headless Browser)
-- Checked container environment with `which chromium chromium-browser google-chrome playwright`: **`NO_HEADLESS_BROWSER`**. Pixel-rendered screenshots at `360px` / `768px` / `1440px` were **not** captured inside this container and should be visually checked in a desktop/mobile browser before final demo day.
+### Honest Limitations
+- Neither `chromium`/`chrome` nor `playwright` binaries exist in this container, so pixel-rendered screenshots and saved A4 PDFs at `360px` / `390px` / `430px` / `768px` / `1024px` / `1440px` were **not** captured in-container and should be visually inspected in a local browser before final submission.

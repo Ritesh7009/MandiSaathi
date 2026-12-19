@@ -86,12 +86,12 @@ export const DEV_FARMER_PROCUREMENT_CONFIG: JourneyConfig = {
     },
     {
       slotKey: 'cultivatorType',
-      labelEn: 'Cultivation Ownership Type',
-      labelHi: 'खेती का प्रकार (स्वयं की भूमि / पट्टा)',
-      labelPa: 'ਕਾਸ਼ਤ ਦੀ ਕਿਸਮ (ਖ਼ੁਦ ਦੀ ਜ਼ਮੀਨ / ਠੇਕਾ)',
-      promptEn: 'Are you cultivating on your own family/titled land (OWNER) or leased/sharecropped land (TENANT_LEASE)?',
-      promptHi: 'क्या आप अपनी भूमि पर खेती करते हैं या ठेके/बटाई की जमीन पर?',
-      promptPa: 'ਕੀ ਤੁਸੀਂ ਆਪਣੀ ਜ਼ਮੀਨ ਤੇ ਖੇਤੀ ਕਰਦੇ ਹੋ ਜਾਂ ਠੇਕੇ/ਬਟਾਈ ਤੇ?',
+      labelEn: 'Land Arrangement',
+      labelHi: 'खेती की ज़मीन का प्रकार',
+      labelPa: 'ਖੇਤੀ ਵਾਲੀ ਜ਼ਮੀਨ ਦੀ ਕਿਸਮ',
+      promptEn: 'Do you farm your own land or land rented/sharecropped from someone else?',
+      promptHi: 'क्या आप अपनी भूमि पर खेती करते हैं या किसी और की किराए/ठेके/बटाई की जमीन पर?',
+      promptPa: 'ਕੀ ਤੁਸੀਂ ਆਪਣੀ ਜ਼ਮੀਨ ਉੱਤੇ ਖੇਤੀ ਕਰਦੇ ਹੋ ਜਾਂ ਕਿਸੇ ਹੋਰ ਦੀ ਠੇਕੇ/ਬਟਾਈ ਵਾਲੀ ਜ਼ਮੀਨ ਉੱਤੇ?',
       valueType: 'enum',
       enumValues: ['OWNER', 'TENANT_LEASE'],
       required: true,
@@ -291,7 +291,7 @@ export const DEV_FARMER_PROCUREMENT_CONFIG: JourneyConfig = {
     verifiedCenterGuidanceHi:
       'इस डेमो पैक में कोई अनधिकृत CSC पता या फोन नंबर नहीं दिया गया है। कृपया यह तैयार सारांश लेकर अपने नजदीकी अधिकृत मंडी सहायता केंद्र या जन सेवा केंद्र (CSC) जाएं।',
     citizenNextStepsEn: [
-      'Review every item marked MISSING or REQUIRES_CLARIFICATION on your checklist before visiting.',
+      'Review every item marked still needed or needing clarification on your checklist before visiting.',
       'Carry original documents plus self-attested copies to your local authorized registration center.',
       'Verify final seasonal dates and procurement limits directly on your state official portal or mandi notice board.',
     ],

@@ -481,4 +481,59 @@ describe('MandiSaathi Final Stabilization — Persistent Budget, Concurrency, Mu
     expect(res.status).toBe(200);
     expect(res.body.responseText).toMatch(/jeera|cumin|jodhpur|mandi|available/i);
   });
+
+  it('extracts 6 facts from one natural Hinglish utterance, distinguishes passbook from DBT seeding, and catches Hindi missing land records', () => {
+    const multiFact = tryDeterministicNlu({
+      redactedUserText:
+        'Meri khud ki zameen Punjab mein Ludhiana district mein hai. Mujhe gehu mandi mein bechna hai. Aadhaar linked mobile ready hai, lekin jamabandi nahi hai.',
+      language: 'hi',
+      journey: DEV_FARMER_PROCUREMENT_CONFIG,
+      expectedNextSlot: DEV_FARMER_PROCUREMENT_CONFIG.intakeSlots[0] || null,
+    });
+    expect(multiFact.data.extractedSlots.state).toBe('Punjab');
+    expect(multiFact.data.extractedSlots.district).toBe('Ludhiana');
+    expect(multiFact.data.extractedSlots.cropType).toBe('Wheat');
+    expect(multiFact.data.extractedSlots.cultivatorType).toBe('OWNER');
+    expect(multiFact.data.extractedSlots.hasAadhaarLinkedMobileReady).toBe(true);
+    expect(multiFact.data.extractedSlots.hasLandRecordCopyReady).toBe(false);
+
+    const hindiMissing = tryDeterministicNlu({
+      redactedUserText: 'मेरे पास जमीन का रिकॉर्ड नहीं है।',
+      language: 'hi',
+      journey: DEV_FARMER_PROCUREMENT_CONFIG,
+      expectedNextSlot: null,
+    });
+    expect(hindiMissing.data.extractedSlots.hasLandRecordCopyReady).toBe(false);
+
+    // Bank passbook possession alone MUST NOT auto-confirm DBT seeding
+    const passbookOnly = tryDeterministicNlu({
+      redactedUserText: 'I have a bank passbook.',
+      language: 'en',
+      journey: DEV_FARMER_PROCUREMENT_CONFIG,
+      expectedNextSlot: null,
+    });
+    expect(passbookOnly.data.extractedSlots.hasAadhaarSeededBankAccountReady).toBeUndefined();
+    expect(passbookOnly.data.ambiguityDetected).toBe(true);
+    expect(passbookOnly.data.ambiguityReason).toMatch(/DBT/i);
+  });
+
+  it('refuses guaranteed official eligibility requests calmly without claiming government authority (Scenario F)', async () => {
+    const app = createApp();
+    const agent = request.agent(app);
+    const startRes = await agent
+      .post('/api/v1/service/sessions')
+      .set('X-Requested-With', 'MandiSaathi')
+      .send({ language: 'en' });
+    const sid = startRes.body.snapshot.sessionPublicId as string;
+
+    const msgRes = await agent
+      .post(`/api/v1/service/sessions/${sid}/turns/message`)
+      .set('X-Requested-With', 'MandiSaathi')
+      .set('Idempotency-Key', 'idem-auth-bound-1')
+      .send({ expectedVersion: 1, text: 'Am I definitely eligible?' });
+    expect(msgRes.status).toBe(200);
+    const lastTurn = msgRes.body.snapshot.turns[msgRes.body.snapshot.turns.length - 1];
+    expect(lastTurn.assistantMessage).toMatch(/cannot confirm official eligibility|guarantee approval/i);
+    expect(lastTurn.assistantMessage).toMatch(/Helpdesk|CSC/i);
+  });
 });

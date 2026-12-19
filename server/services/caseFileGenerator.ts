@@ -10,6 +10,7 @@ import type { HonestReadinessSummary } from './checklistGenerator.ts';
 
 export interface CaseFileStructuredPayload {
   caseReference: string;
+  originalRequest?: string | null;
   generatedAt: string;
   packScope: PackScope;
   pinnedMetadata: {
@@ -53,6 +54,7 @@ export function generateCaseReference(): string {
 
 export function buildCaseFilePayload(input: {
   caseReference: string;
+  originalRequest?: string | null;
   journey: JourneyConfig;
   journeyVersion: string;
   knowledgePackVersion: string;
@@ -69,6 +71,7 @@ export function buildCaseFilePayload(input: {
 
   return {
     caseReference: input.caseReference,
+    originalRequest: input.originalRequest || null,
     generatedAt: new Date().toISOString(),
     packScope: input.journey.packScope,
     pinnedMetadata: {
@@ -143,21 +146,31 @@ function humanizeFactValue(val: unknown): string {
   return raw.replace(/_/g, ' ');
 }
 
+function humanizePathwayCode(code: string | null): string {
+  if (!code) return 'General service readiness pathway';
+  if (code === 'OWNER_CULTIVATOR_MSP') return 'Land-owning farmer crop procurement readiness';
+  if (code === 'TENANT_SHARECROPPER_MSP') return 'Tenant / sharecropper crop procurement readiness';
+  return code
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/^./, (c) => c.toUpperCase());
+}
+
 function humanizeReadinessStatus(status: ReadinessStatus): string {
   if (status === 'SELF_REPORTED_READY_FOR_SUBMISSION') {
-    return 'Ready for center visit (based on your answers)';
+    return 'Ready for review (based on your answers)';
   }
   if (status === 'ESCALATED_FOR_HUMAN_ASSISTANCE') {
-    return 'Human helpdesk referral prepared';
+    return 'Human assistance required';
   }
   if (status === 'REQUIRES_CLARIFICATION_OR_REVIEW') {
-    return 'Needs clarification or review';
+    return 'Requires clarification';
   }
-  return 'Details or documents still needed';
+  return 'Missing documents or details';
 }
 
 function humanizeChecklistStatus(status: string): string {
-  if (status === 'PROVIDED') return 'Available (self-reported)';
+  if (status === 'PROVIDED') return 'Available, according to your answer';
   if (status === 'MISSING') return 'Still needed';
   if (status === 'NEEDS_CLARIFICATION') return 'Needs clarification';
   if (status === 'NOT_APPLICABLE') return 'Not required';
@@ -165,10 +178,13 @@ function humanizeChecklistStatus(status: string): string {
 }
 
 function humanizeEvidenceCategory(category: string): string {
-  if (category === 'CITIZEN_SELF_REPORTED') return 'Self-reported by citizen';
+  if (category === 'CITIZEN_REPORTED' || category === 'CITIZEN_SELF_REPORTED') return 'According to your answer';
+  if (category === 'CONFIRMED_CONVERSATIONAL') return 'Confirmed during conversation (not government-verified)';
   if (category === 'SOURCE_BACKED_REQUIREMENT') return 'Referenced in guide';
   if (category === 'INDEPENDENTLY_VERIFIED') return 'Independently verified';
   if (category === 'UNRESOLVED') return 'Unresolved / needs check';
+  if (category === 'MISSING') return 'Missing';
+  if (category === 'NOT_APPLICABLE') return 'Not applicable';
   return category.replace(/_/g, ' ');
 }
 
@@ -275,14 +291,21 @@ export function renderPrintableCaseFileHtml(payload: CaseFileStructuredPayload):
   <h1>Citizen Service-Readiness Summary: ${escapeHtml(payload.caseReference)}</h1>
   <div class="meta">
     Prepared on: ${escapeHtml(payload.generatedAt.slice(0, 19).replace('T', ' '))} UTC |
+    Service Pathway: <strong>${escapeHtml(humanizePathwayCode(payload.selectedPathwayCode))}</strong> |
+    Journey Version: ${escapeHtml(payload.pinnedMetadata.journeyVersion)} |
     Reference Pack: ${escapeHtml(payload.pinnedMetadata.knowledgePackVersion)} |
     Status: <strong>${escapeHtml(humanizeReadinessStatus(payload.readinessStatus))}</strong>
   </div>
+  ${
+    payload.originalRequest
+      ? `<section><h2>Original Citizen Request</h2><p>${escapeHtml(payload.originalRequest)}</p></section>`
+      : ''
+  }
   <p><em>${escapeHtml(payload.readinessScopeNoteEn)}</em></p>
   <p lang="hi"><small>${escapeHtml(payload.readinessScopeNoteHi)}</small></p>
 
   <section>
-    <h2>Confirmed Details (Self-Reported by Citizen)</h2>
+    <h2>Confirmed Details (According to Your Answers)</h2>
     <table>
       <thead><tr><th style="width:34%">Detail</th><th style="width:32%">Value</th><th style="width:34%">Verification Status</th></tr></thead>
       <tbody>${factRows || '<tr><td colspan="3">No confirmed details recorded yet.</td></tr>'}</tbody>
@@ -296,6 +319,22 @@ export function renderPrintableCaseFileHtml(payload: CaseFileStructuredPayload):
       <tbody>${checklistRows}</tbody>
     </table>
   </section>
+
+  ${
+    payload.missingItems.length > 0 || payload.unresolvedItems.length > 0
+      ? `<section>
+    <h2>Missing Documents &amp; Unresolved Issues</h2>
+    <ul>
+      ${payload.missingItems
+        .map((m) => `<li><strong>Still needed:</strong> ${escapeHtml(m.titleEn)} — ${escapeHtml(m.guidanceEn)}</li>`)
+        .join('')}
+      ${payload.unresolvedItems
+        .map((u) => `<li><strong>Needs clarification:</strong> ${escapeHtml(u.titleEn)} — ${escapeHtml(u.reason)}</li>`)
+        .join('')}
+    </ul>
+  </section>`
+      : ''
+  }
 
   ${
     payload.citations.length > 0

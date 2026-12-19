@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Microphone,
@@ -15,12 +15,28 @@ import { useServiceSession } from '../hooks/useServiceSession';
 import { VoiceTranscriptConfirmBar } from '../components/service/VoiceTranscriptConfirmBar';
 import { ReadinessChecklistPanel } from '../components/service/ReadinessChecklistPanel';
 import { CaseFileAndReferralView } from '../components/service/CaseFileAndReferralView';
+import { SimplifiedVoiceAssistant } from '../components/service/SimplifiedVoiceAssistant';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 
 export const ServiceNavigator: React.FC = () => {
   const { language } = useLanguage();
   const [searchParams] = useSearchParams();
   const capabilities = useHealthCapabilities();
+  const [uiMode, setUiMode] = useState<'standard' | 'simplified'>(() => {
+    try {
+      return localStorage.getItem('mandisaathi_service_ui_mode') === 'simplified' ? 'simplified' : 'standard';
+    } catch {
+      return 'standard';
+    }
+  });
+  const toggleUiMode = (next: 'standard' | 'simplified') => {
+    setUiMode(next);
+    try {
+      localStorage.setItem('mandisaathi_service_ui_mode', next);
+    } catch {
+      // Ignore storage failures
+    }
+  };
 
   const {
     journeys,
@@ -230,6 +246,26 @@ export const ServiceNavigator: React.FC = () => {
           <p className="text-sm text-ink-muted leading-relaxed">{copy.pageSubtitle}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {session && (
+            <button
+              type="button"
+              data-testid="toggle-ui-mode-btn"
+              onClick={() => toggleUiMode(uiMode === 'simplified' ? 'standard' : 'simplified')}
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-canopy/35 bg-canopy-soft/60 text-xs sm:text-sm font-semibold text-canopy dark:text-canopy-bright inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              {uiMode === 'simplified'
+                ? language === 'hi'
+                  ? 'पूरा विवरण'
+                  : language === 'pa'
+                  ? 'ਪੂਰਾ ਵੇਰਵਾ'
+                  : 'Standard View'
+                : language === 'hi'
+                ? 'सरल आवाज़ मोड'
+                : language === 'pa'
+                ? 'ਆਸਾਨ ਆਵਾਜ਼ ਮੋਡ'
+                : 'Simplified Voice Mode'}
+            </button>
+          )}
           <Link
             to="/cases"
             data-testid="link-my-cases"
@@ -370,8 +406,33 @@ export const ServiceNavigator: React.FC = () => {
         </section>
       )}
 
+      {/* Simplified Voice Assistance Mode (accessible single-question flow) */}
+      {session && uiMode === 'simplified' && (
+        <SimplifiedVoiceAssistant
+          session={session}
+          nextPromptText={nextPromptText}
+          isSubmitting={isSubmittingTurn}
+          isOnline={isOnline}
+          micState={micState}
+          recordingSeconds={recordingSeconds}
+          pendingVoiceDraft={pendingVoiceDraft}
+          composerText={composerText}
+          onComposerChange={setComposerText}
+          onStartVoice={() => void startVoiceRecording()}
+          onStopVoice={stopVoiceRecording}
+          onDiscardVoiceDraft={discardVoiceDraft}
+          onSubmitText={async (text, opts) => {
+            await submitConfirmedText(text, opts);
+            return true;
+          }}
+          onPatchFacts={async (updates) => Boolean(await patchFacts(updates))}
+          onOpenStandardMode={() => toggleUiMode('standard')}
+          onNeedHelp={async () => Boolean(await escalateSession('Citizen requested helpdesk assistance from Simplified Voice Mode', ''))}
+        />
+      )}
+
       {/* Active Two-Column Navigation Workspace */}
-      {session && (
+      {session && uiMode === 'standard' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
           {/* Left Column: Conversation + Progressive 1-Question Focus + Thumb-Zone Composer */}
           <div className="lg:col-span-7 flex flex-col gap-4">

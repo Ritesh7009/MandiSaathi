@@ -33,7 +33,7 @@ import {
   buildInsufficientEvidenceReply,
   verifyClaimsAgainstPassages,
 } from './claimVerificationService.ts';
-import { tryDeterministicNlu } from './deterministicNlu.ts';
+import { AUTHORITY_BOUNDARY_PATTERNS, tryDeterministicNlu } from './deterministicNlu.ts';
 import { buildCitizenReadyReferral, type CitizenReferralSummary } from './escalationService.ts';
 import { journeyRegistryService } from './journeyRegistryService.ts';
 import { knowledgeIngestionService } from './knowledgeIngestionService.ts';
@@ -1070,7 +1070,15 @@ export class ServiceOrchestrator {
     let assistantMessage = '';
     let claimVerifications: ClaimVerification[] = [];
 
-    if (workflow.nextStage === 'UNSUPPORTED') {
+    if (AUTHORITY_BOUNDARY_PATTERNS.some((p) => p.test(scrubbed.redactedText))) {
+      uncertaintyReason = 'Authority boundary triggered: assistant cannot declare official eligibility or guarantee approval.';
+      assistantMessage =
+        activeLang.startsWith('hi')
+          ? 'मैं आधिकारिक पात्रता की पुष्टि या सरकारी स्वीकृति की गारंटी नहीं दे सकता। मंडीसाथी केवल आपकी दस्तावेज़ तैयारी सूची और संदर्भ सारांश बनाने में सहायता करता है। अंतिम पात्रता निर्णय केवल अधिकृत सरकारी अधिकारी या पोर्टल द्वारा ही किया जाता है। यदि आप चाहें तो मैं आपकी तैयारी सूची जांच सकता हूँ या सहायता केंद्र (CSC) के लिए सारांश बना सकता हूँ।'
+          : activeLang.startsWith('pa')
+          ? 'ਮੈਂ ਅਧਿਕਾਰਤ ਯੋਗਤਾ ਦੀ ਪੁਸ਼ਟੀ ਜਾਂ ਸਰਕਾਰੀ ਮਨਜ਼ੂਰੀ ਦੀ ਗਾਰੰਟੀ ਨਹੀਂ ਦੇ ਸਕਦਾ। ਮੰਡੀਸਾਥੀ ਸਿਰਫ਼ ਦਸਤਾਵੇਜ਼ ਤਿਆਰੀ ਸੂਚੀ ਅਤੇ ਸਾਰ ਬਣਾਉਣ ਵਿੱਚ ਮਦਦ ਕਰਦਾ ਹੈ। ਅੰਤਿਮ ਫ਼ੈਸਲਾ ਸਿਰਫ਼ ਅਧਿਕਾਰਤ ਸਰਕਾਰੀ ਅਧਿਕਾਰੀ ਹੀ ਕਰਦਾ ਹੈ।'
+          : 'I cannot confirm official eligibility or guarantee approval. MandiSaathi is an independent preparation helper — it builds a document readiness checklist and referral summary from your answers, while final eligibility decisions are made strictly by the authorized government officer or portal. I can continue checking your documents or prepare a Helpdesk / CSC summary for you.';
+    } else if (workflow.nextStage === 'UNSUPPORTED') {
       uncertaintyReason = 'Query is outside the configured Citizen Service Journey scope.';
       assistantMessage =
         activeLang.startsWith('hi')
@@ -1633,6 +1641,7 @@ export class ServiceOrchestrator {
     const caseReference = generateCaseReference();
     const casePayload = buildCaseFilePayload({
       caseReference,
+      originalRequest: turns[0]?.redactedUserText || null,
       journey,
       journeyVersion: session.journeyVersion,
       knowledgePackVersion: session.knowledgePackVersion,

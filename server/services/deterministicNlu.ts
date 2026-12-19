@@ -191,6 +191,13 @@ const QUESTION_PATTERNS = [
   /(ਕੀ|ਕਿਹੜੇ|ਕਿਵੇਂ|ਕਦੋਂ|ਦਸਤਾਵੇਜ਼|ਕਾਗਜ਼|ਜ਼ਰੂਰੀ)/u,
 ];
 
+export const AUTHORITY_BOUNDARY_PATTERNS = [
+  /\b(?:am\s+i|is\s+it|will\s+i\s+be)\s+(?:definitely|guaranteed|certainly|100%\s*)?(?:eligible|approved|accepted|selected)\b/i,
+  /\b(?:guarantee|guaranteed|definitely\s+approved|definitely\s+eligible|confirm\s+my\s+eligibility|approve\s+my\s+application)\b/i,
+  /(?:क्या\s+मैं\s+(?:पक्का|निश्चित|जरूर)\s+पात्र|पात्रता\s+की\s+गारंटी|मंजूरी\s+की\s+गारंटी|पक्का\s+मंजूर)/u,
+  /(?:ਕੀ\s+ਮੈਂ\s+ਪੱਕਾ\s+ਯੋਗ|ਮਨਜ਼ੂਰੀ\s+ਦੀ\s+ਗਾਰੰਟੀ)/u,
+];
+
 const CORRECTION_PATTERNS = [
   /\b(change|correct|update|wrong|mistake|actually)\b/i,
   /(गलत|बदल|सुधार|सही\s*कर)/u,
@@ -430,7 +437,7 @@ export function tryDeterministicNlu(input: {
     }
     if (allowedKeys.has('hasLandRecordCopyReady')) {
       const v = resolveDocSlotStatus(
-        /(jamabandi|khatauni|land\s+record|fard|जमाबंदी|खतौनी|फ़र्द|ਫਰਦ|ਜਮਾਂਬੰਦੀ)/i,
+        /(jamabandi|khatauni|land\s+record|fard|जमाबंदी|खतौनी|फ़र्द|जमीन\s+का\s+रिकॉर्ड|ज़मीन\s+का\s+रिकॉर्ड|भूमि\s+अभिलेख|जमीन\s+के\s+कागज|ਫਰਦ|ਜਮਾਂਬੰਦੀ|ਜ਼ਮੀਨ\s+ਦਾ\s+ਰਿਕਾਰਡ)/i,
       );
       if (v !== undefined) extractedSlots.hasLandRecordCopyReady = v;
     }
@@ -446,8 +453,31 @@ export function tryDeterministicNlu(input: {
       if (v !== undefined) extractedSlots[leaseSlotKey] = v;
     }
     if (allowedKeys.has('hasAadhaarSeededBankAccountReady')) {
-      const v = resolveDocSlotStatus(/(bank|dbt|npci|account|बैंक|खाता|ਖਾਤਾ|ਬੈਂਕ)/i);
-      if (v !== undefined) extractedSlots.hasAadhaarSeededBankAccountReady = v;
+      const mentionsBank = /(bank|passbook|dbt|npci|account|बैंक|पासबुक|खाता|ਖਾਤਾ|ਬੈਂਕ|ਪਾਸਬੁੱਕ)/i.test(text);
+      const mentionsDbtOrSeeding =
+        /(dbt|npci|seed(?:ed|ing)?|aadhaar[\s-]*(?:linked|seeded)|aadhar[\s-]*(?:linked|seeded)|आधार\s*(?:से\s*)?(?:जुड़ा|लिंक|सीड)|ਸੀਡ|ਆਧਾਰ\s*ਨਾਲ\s*ਜੁੜਿਆ)/i.test(
+          text,
+        );
+      if (mentionsBank && mentionsDbtOrSeeding) {
+        const v = resolveDocSlotStatus(
+          /(dbt|npci|seed(?:ed|ing)?|bank|passbook|account|बैंक|पासबुक|खाता|ਖਾਤਾ|ਬੈਂਕ|ਪਾਸਬੁੱਕ)/i,
+        );
+        if (v !== undefined) extractedSlots.hasAadhaarSeededBankAccountReady = v;
+      } else if (mentionsBank && !mentionsDbtOrSeeding) {
+        // Explicit distinction: bank passbook possession alone does NOT confirm DBT/NPCI seeding
+        const explicitBankNeg = resolveDocSlotStatus(/(bank|passbook|account|बैंक|पासबुक|खाता|ਖਾਤਾ|ਬੈਂਕ|ਪਾਸਬੁੱਕ)/i);
+        if (explicitBankNeg === false) {
+          extractedSlots.hasAadhaarSeededBankAccountReady = false;
+        } else {
+          ambiguityDetected = true;
+          ambiguityReason =
+            detectedLang.startsWith('hi')
+              ? 'केवल बैंक पासबुक होना DBT/NPCI सीडिंग की पुष्टि नहीं करता। क्या आपका बैंक खाता आधार से DBT-सीडेड है?'
+              : detectedLang.startsWith('pa')
+              ? 'ਸਿਰਫ਼ ਬੈਂਕ ਪਾਸਬੁੱਕ ਹੋਣਾ DBT/NPCI ਸੀਡਿੰਗ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਕਰਦਾ। ਕੀ ਤੁਹਾਡਾ ਬੈਂਕ ਖਾਤਾ ਆਧਾਰ ਨਾਲ DBT-ਸੀਡ ਹੈ?'
+              : 'Having a bank passbook does not automatically confirm DBT/NPCI seeding. Please confirm whether your bank account is Aadhaar/DBT-seeded.';
+        }
+      }
     }
   }
 

@@ -13,7 +13,7 @@
       "hypothesisTranscript": "मैं पंजाब के लुधियाना जिले से हूँ गेहूँ बेचना है अपनी जमीन की जमाबंदी है आधार लिंक्ड मोबाइल और बैंक पासबुक तैयार है",
       "turns": [
         {
-          "text": "मैं पंजाब के लुधियाना जिले से हूँ, गेहूँ बेचना है, अपनी जमीन की जमाबंदी है, आधार लिंक्ड मोबाइल और बैंक पासबुक तैयार है।",
+          "text": "मैं पंजाब के लुधियाना जिले से हूँ, गेहूँ बेचना है, अपनी जमीन की जमाबंदी है, आधार लिंक्ड मोबाइल और DBT-सीडेड बैंक पासबुक तैयार है।",
           "simulatedExtraction": {
             "intent": "SERVICE_INTAKE",
             "language": "hi",
@@ -80,7 +80,7 @@
       "hypothesisTranscript": "ਮੈਂ ਪੰਜਾਬ ਦੇ ਪਟਿਆਲਾ ਤੋਂ ਹਾਂ ਝੋਨਾ ਵੇਚਣਾ ਹੈ ਠੇਕੇ ਤੇ ਖੇਤੀ ਕਰਦਾ ਹਾਂ ਪਰ ਮਾਲਕ ਦਾ ਸਹਿਮਤੀ ਪੱਤਰ ਨਹੀਂ ਹੈ ਆਧਾਰ ਮੋਬਾਈਲ ਅਤੇ ਬੈਂਕ ਪਾਸਬੁੱਕ ਹੈ",
       "turns": [
         {
-          "text": "ਮੈਂ ਪੰਜਾਬ ਦੇ ਪਟਿਆਲਾ ਤੋਂ ਹਾਂ, ਝੋਨਾ ਵੇਚਣਾ ਹੈ, ਠੇਕੇ ਤੇ ਖੇਤੀ ਕਰਦਾ ਹਾਂ ਪਰ ਜ਼ਮੀਨ ਮਾਲਕ ਦਾ ਸਹਿਮਤੀ ਪੱਤਰ ਹਾਲੇ ਨਹੀਂ ਹੈ, ਆਧਾਰ ਮੋਬਾਈਲ ਅਤੇ ਬੈਂਕ ਪਾਸਬੁੱਕ ਹੈ।",
+          "text": "ਮੈਂ ਪੰਜਾਬ ਦੇ ਪਟਿਆਲਾ ਤੋਂ ਹਾਂ, ਝੋਨਾ ਵੇਚਣਾ ਹੈ, ਠੇਕੇ ਤੇ ਖੇਤੀ ਕਰਦਾ ਹਾਂ ਪਰ ਜ਼ਮੀਨ ਮਾਲਕ ਦਾ ਸਹਿਮਤੀ ਪੱਤਰ ਹਾਲੇ ਨਹੀਂ ਹੈ, ਆਧਾਰ ਮੋਬਾਈਲ ਅਤੇ DBT-ਸੀਡ ਬੈਂਕ ਪਾਸਬੁੱਕ ਹੈ।",
           "simulatedExtraction": {
             "intent": "SERVICE_INTAKE",
             "language": "pa",
@@ -133,7 +133,7 @@
       "hypothesisTranscript": "Haryana Karnal se hu gehu registration chahiye khud ki zameen hai. Sorry galti hui main bhaade theka par kheti karta hu aur owner consent letter hai.",
       "turns": [
         {
-          "text": "Haryana Karnal se hu gehu registration chahiye khud ki zameen hai jamabandi aadhaar mobile bank passbook sab ready hai.",
+          "text": "Haryana Karnal se hu gehu registration chahiye khud ki zameen hai jamabandi aadhaar mobile DBT bank passbook sab ready hai.",
           "simulatedExtraction": {
             "intent": "SERVICE_INTAKE",
             "language": "hi",
@@ -251,7 +251,7 @@
       "hypothesisTranscript": "Punjab Patiala ton han paddy sell karni hai theka zameen te kheti hai owner consent agreement aadhar mobile te bank passbook ready hai",
       "turns": [
         {
-          "text": "Punjab Patiala ton han paddy sell karni hai theka zameen te kheti hai landowner consent agreement aadhaar mobile te bank passbook ready hai.",
+          "text": "Punjab Patiala ton han paddy sell karni hai theka zameen te kheti hai landowner consent agreement aadhaar mobile te DBT bank passbook ready hai.",
           "simulatedExtraction": {
             "intent": "SERVICE_INTAKE",
             "language": "pa",
@@ -594,7 +594,7 @@
           "language": "en"
         },
         {
-          "text": "ਮੇਰੇ ਕੋਲ ਆਧਾਰ ਮੋਬਾਈਲ, ਜਮਾਂਬੰਦੀ ਅਤੇ ਬੈਂਕ ਪਾਸਬੁੱਕ ਤਿਆਰ ਹੈ।",
+          "text": "ਮੇਰੇ ਕੋਲ ਆਧਾਰ ਮੋਬਾਈਲ, ਜਮਾਂਬੰਦੀ ਅਤੇ DBT-ਸੀਡ ਬੈਂਕ ਪਾਸਬੁੱਕ ਤਿਆਰ ਹੈ।",
           "language": "pa"
         }
       ],

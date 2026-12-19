@@ -3,10 +3,12 @@ import { Link } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
 import { BrandLogo } from './ui/BrandLogo';
 import { formatIndianDateNumeric, getIstTodayIso } from '../utils/format';
-import { ShieldCheck, Plant, Scales, TrendUp, Bank, BookOpenText } from '@phosphor-icons/react';
+import { ShieldCheck, Plant, Scales, TrendUp, Bank, BookOpenText, HandsPraying, FolderOpen } from '@phosphor-icons/react';
+import { useHealthCapabilities } from '../hooks/useHealthCapabilities';
 
 export const Footer: React.FC = () => {
   const { language, t } = useLanguage();
+  const { serviceNavigatorEnabled } = useHealthCapabilities();
   const todayLabel = formatIndianDateNumeric(getIstTodayIso());
 
   const labels =
@@ -85,6 +87,18 @@ export const Footer: React.FC = () => {
               <Bank weight="duotone" className="w-3.5 h-3.5" />
               <span>{t('navSchemes')}</span>
             </Link>
+            {serviceNavigatorEnabled && (
+              <>
+                <Link to="/service" data-testid="footer-nav-service" className="inline-flex items-center gap-1.5 hover:text-canopy dark:hover:text-canopy-bright transition-colors">
+                  <HandsPraying weight="duotone" className="w-3.5 h-3.5" />
+                  <span>{language === 'hi' ? 'सेवाएं' : language === 'pa' ? 'ਸੇਵਾਵਾਂ' : 'Service'}</span>
+                </Link>
+                <Link to="/cases" data-testid="footer-nav-cases" className="inline-flex items-center gap-1.5 hover:text-canopy dark:hover:text-canopy-bright transition-colors">
+                  <FolderOpen weight="duotone" className="w-3.5 h-3.5" />
+                  <span>{language === 'hi' ? 'मामले' : language === 'pa' ? 'ਕੇਸ' : 'Cases'}</span>
+                </Link>
+              </>
+            )}
           </nav>
         </div>
 
