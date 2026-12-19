@@ -258,7 +258,7 @@ describe('Phase 6: Citizen Service Navigator Redesigned Frontend Components', ()
 
     expect(screen.getByText(/Step 4 of 5/i)).toBeInTheDocument();
     expect(screen.getByText(/Details or documents still needed/i)).toBeInTheDocument();
-    expect(screen.getByText(/^Available$/i)).toBeInTheDocument();
+    expect(screen.getByText(/Available \(self-reported\)/i)).toBeInTheDocument();
     expect(screen.getByText(/^Still needed$/i)).toBeInTheDocument();
 
     // Ensure raw backend enums never leak into citizen-facing UI
@@ -461,7 +461,11 @@ describe('Phase 6: Citizen Service Navigator Redesigned Frontend Components', ()
     expect(screen.queryByText(/VOICE_CONFIRMED/)).not.toBeInTheDocument();
     expect(screen.queryByText(/DEV_FARMER_PROCUREMENT_REGISTRATION/)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId('generate-case-file-btn'));
+    const genBtn = screen.getByTestId('generate-case-file-btn');
+    expect(genBtn).toBeDisabled();
+    fireEvent.click(screen.getByTestId('review-confirm-checkbox'));
+    expect(genBtn).toBeEnabled();
+    fireEvent.click(genBtn);
     await waitFor(() => {
       expect(screen.getByTestId('generated-case-file-card')).toBeInTheDocument();
     });

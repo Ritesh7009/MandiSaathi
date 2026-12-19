@@ -380,9 +380,11 @@ export const ServiceNavigator: React.FC = () => {
                 <h2 className="font-display font-semibold text-base sm:text-lg text-ink">
                   {friendlyJourneyTitle}
                 </h2>
-                <p className="text-xs text-ink-muted">
-                  {language === 'hi' ? session.disclaimerHi : session.disclaimer || copy.disclaimerDefault}
-                </p>
+                {!showDemoBanner && (
+                  <p className="text-xs text-ink-muted">
+                    {language === 'hi' ? session.disclaimerHi : session.disclaimer || copy.disclaimerDefault}
+                  </p>
+                )}
               </div>
 
               {/* Conversation Turns */}
@@ -451,7 +453,7 @@ export const ServiceNavigator: React.FC = () => {
                 <p className="text-xs text-danger font-medium">{copy.micPermissionDenied}</p>
               )}
 
-              {/* Thumb-Zone Voice + Text Composer */}
+              {/* Voice-First Primary Control + Secondary Text Composer (Thumb-Zone Friendly) */}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -459,7 +461,38 @@ export const ServiceNavigator: React.FC = () => {
                 }}
                 className="space-y-3 border-t border-line pt-3"
               >
-                <div className="flex flex-col sm:flex-row gap-2.5">
+                {/* Prominent Voice Primary Action */}
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                  {micState === 'recording' ? (
+                    <button
+                      type="button"
+                      data-testid="service-mic-stop-btn"
+                      onClick={stopVoiceRecording}
+                      className="min-h-[52px] w-full sm:flex-1 px-5 py-2.5 rounded-xl bg-danger text-white text-sm font-semibold inline-flex items-center justify-center gap-2.5 cursor-pointer whitespace-nowrap shadow-subtle"
+                    >
+                      <StopCircle weight="fill" className="w-5 h-5" />
+                      <span className="tnum">
+                        {copy.micStop} ({recordingSeconds}s)
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="service-mic-start-btn"
+                      disabled={!isOnline || isSubmittingTurn || micState === 'transcribing'}
+                      onClick={() => void startVoiceRecording()}
+                      className="min-h-[52px] w-full sm:flex-1 px-5 py-2.5 rounded-xl bg-canopy hover:brightness-110 text-white text-sm font-semibold inline-flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shadow-subtle"
+                    >
+                      <Microphone weight="fill" className="w-5 h-5" />
+                      <span>
+                        {micState === 'transcribing' ? copy.micTranscribing : copy.micStart}
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Secondary Text Input Fallback */}
+                <div className="flex items-center gap-2">
                   <input
                     type="text"
                     data-testid="service-text-input"
@@ -468,47 +501,18 @@ export const ServiceNavigator: React.FC = () => {
                     onChange={(e) => setComposerText(e.target.value)}
                     placeholder={copy.composerPlaceholder}
                     disabled={isSubmittingTurn}
-                    className="flex-1 min-h-[48px] rounded-xl border border-line-strong bg-canvas px-4 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-canopy-bright"
+                    className="flex-1 min-w-0 min-h-[46px] rounded-xl border border-line-strong bg-canvas px-4 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-canopy-bright"
                   />
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    {micState === 'recording' ? (
-                      <button
-                        type="button"
-                        data-testid="service-mic-stop-btn"
-                        onClick={stopVoiceRecording}
-                        className="min-h-[48px] flex-1 sm:flex-none px-4 py-2 rounded-xl bg-danger text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
-                      >
-                        <StopCircle weight="fill" className="w-5 h-5" />
-                        <span className="tnum">
-                          {copy.micStop} ({recordingSeconds}s)
-                        </span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        data-testid="service-mic-start-btn"
-                        disabled={!isOnline || isSubmittingTurn || micState === 'transcribing'}
-                        onClick={() => void startVoiceRecording()}
-                        className="min-h-[48px] flex-1 sm:flex-none px-4 py-2 rounded-xl border border-canopy bg-canopy-soft text-canopy dark:text-canopy-bright text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                      >
-                        <Microphone weight="duotone" className="w-5 h-5" />
-                        <span>
-                          {micState === 'transcribing' ? copy.micTranscribing : copy.micStart}
-                        </span>
-                      </button>
-                    )}
-
-                    <button
-                      type="submit"
-                      data-testid="service-send-btn"
-                      disabled={!isOnline || isSubmittingTurn || !composerText.trim()}
-                      className="min-h-[48px] px-5 py-2 rounded-xl bg-canopy text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                    >
-                      <span>{copy.sendBtn}</span>
-                      <PaperPlaneRight weight="bold" className="w-4 h-4" />
-                    </button>
-                  </div>
+                  <button
+                    type="submit"
+                    data-testid="service-send-btn"
+                    disabled={!isOnline || isSubmittingTurn || !composerText.trim()}
+                    className="min-h-[46px] px-4 py-2 rounded-xl border border-canopy bg-canopy-soft text-canopy dark:text-canopy-bright text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    <span>{copy.sendBtn}</span>
+                    <PaperPlaneRight weight="bold" className="w-4 h-4" />
+                  </button>
                 </div>
               </form>
             </section>

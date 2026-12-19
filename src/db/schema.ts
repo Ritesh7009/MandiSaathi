@@ -544,6 +544,36 @@ export const serviceEvalRuns = pgTable('service_eval_runs', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+export const serviceAiUsageLedger = pgTable(
+  'service_ai_usage_ledger',
+  {
+    id: serial('id').primaryKey(),
+    usageDateUtc: text('usage_date_utc').notNull(),
+    provider: text('provider').notNull(),
+    accountScope: text('account_scope').notNull(),
+    model: text('model').notNull(),
+    requestCount: integer('request_count').notNull().default(0),
+    reservedTokens: integer('reserved_tokens').notNull().default(0),
+    actualInputTokens: integer('actual_input_tokens').notNull().default(0),
+    actualOutputTokens: integer('actual_output_tokens').notNull().default(0),
+    totalConsumedTokens: integer('total_consumed_tokens').notNull().default(0),
+    failedRequestCount: integer('failed_request_count').notNull().default(0),
+    missingUsageCount: integer('missing_usage_count').notNull().default(0),
+    deterministicSkips: integer('deterministic_skips').notNull().default(0),
+    knowledgeCacheHits: integer('knowledge_cache_hits').notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_svc_ai_usage_day_scope_model').on(
+      table.usageDateUtc,
+      table.provider,
+      table.accountScope,
+      table.model,
+    ),
+    index('idx_svc_ai_usage_day_provider').on(table.usageDateUtc, table.provider, table.accountScope),
+  ],
+);
+
 export const serviceKnowledgePacksRelations = relations(serviceKnowledgePacks, ({ many }) => ({
   documents: many(serviceKnowledgeDocuments),
 }));

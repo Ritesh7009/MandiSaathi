@@ -1,26 +1,28 @@
 # MandiSaathi — UI/UX & Accessibility Verification Report
 
-## 1. Citizen-First Redesign Summary
+## 1. Final UI/UX Refinements (19 Dec 2026)
 
-- **Homepage Voice-First Entry (`frontend/src/pages/Home.tsx`)**: Added an accessible Citizen Service Navigator hero entry banner (`data-testid="home-service-navigator-entry"`) with direct launch action to `/service`, preserving all MandiSaathi commodity prices, Hero stats, watchlist, alerts, crop analytics, and offline features.
-- **Clean Citizen Language (`ServiceNavigator.tsx`, `ReadinessChecklistPanel.tsx`, `MyCases.tsx`)**: Removed internal backend enums (`SELF_REPORTED_READY_FOR_SUBMISSION`, `USER_CONFIRMATION`, `OWNER_CULTIVATOR_MSP`, `TURN`, raw doc IDs, confidence `%`) from primary citizen screens. Document readiness maps to plain multilingual labels (`Available` / `उपलब्ध` / `ਉਪਲਬਧ`, `Still needed` / `अभी बाकी है` / `ਹਾਲੇ ਬਾਕੀ ਹੈ`, `Needs clarification`, `Not required`).
-- **Progressive Single-Question Focus**: Highlights the next single required detail cleanly without overwhelming farmers; Shared Details and Verified Citations live inside collapsible disclosures.
-- **Mandatory Voice Transcript Confirmation (`VoiceTranscriptConfirmBar.tsx`)**: Displays PII-scrubbed draft transcripts for explicit citizen editing/confirmation before any state update.
-- **Separated Privacy Controls (`CaseFileAndReferralView.tsx` -> `Settings.tsx`)**: Moved destructive session revocation (`revoke-session-btn`) and permanent data deletion (`delete-session-btn` + explicit confirm) out of the primary Case File view into `Settings -> #service-privacy`.
+- **Voice-First Primary Action (`frontend/src/pages/ServiceNavigator.tsx`)**: Elevated the microphone button as the prominent full-width `52px` primary control above the secondary text input; deduplicated disclaimer text when the demo banner is already shown.
+- **Responsive Non-Truncating Stepper & Honest Labels (`frontend/src/components/service/ReadinessChecklistPanel.tsx`)**:
+  - Mobile progress bar (`Step X of 5`) paired with a 5-step non-truncating desktop grid (`Your Need`, `Your Details`, `Documents`, `Review`, `Summary`).
+  - Dynamic source drawer toggle labels: `View Demo Reference Sources` vs `View Approved Reference Sources` with `hi`/`pa` localization, document version, and pack classification.
+  - Plain localized ownership labels (`My own land`, `Rented / leased land`, `Sharecropped land`, `I'm not sure`) with `factsOpen` expanded only once facts exist.
+  - Honest status label for self-reported readiness: `Available (self-reported)` (`उपलब्ध (आपने बताया)`).
+- **Explicit Review & Missing-Details Gate (`frontend/src/components/service/CaseFileAndReferralView.tsx`)**:
+  - Disables `generate-case-file-btn` whenever required details remain (`session.nextPromptSlot`) with a calm localized explanation note.
+  - Adds explicit `review-confirm-checkbox` confirmation before generating the final Case Summary while keeping the Helpdesk / CSC Referral Summary accessible for partial or escalated cases.
+- **Print-Ready Case File HTML (`server/services/caseFileGenerator.ts`)**:
+  - Loads `'Noto Sans Devanagari'` and `'Noto Sans Gurmukhi'` fonts, adds `@page { size: A4; margin: 14mm; }` and `break-inside: avoid` print guards, humanizes all field/value/status/evidence labels (zero raw enums such as `<td>OWNER</td>` or `SELF_REPORTED_READY_FOR_SUBMISSION`), includes pack classification banner, `hi`/`pa` script notes, full source citations table with version, and `.no-print` Print button.
 
 ---
 
-## 2. Accessibility & Responsive Design Verification
+## 2. Verification Evidence & Honest Limitations
 
-### What Was Verified
-- **React Component & Accessibility Contract Suite (`tests/servicePhase6Frontend.test.tsx` & `tests/frontendComponents.test.tsx`)**:
-  - Verified `aria-live="polite"` conversational region and semantic focus targets.
-  - Verified Hindi (`hi`), Punjabi (`pa`), and English localized status badges and empty states.
-  - Verified minimum `44px` interactive control targets (`min-h-[44px]` / `min-h-[48px]`), light/dark token contrast classes, and collapsible disclosure toggles.
-  - Verified `Settings.tsx` privacy revocation and deletion controls bound cleanly to active stored session state.
-- **Static Type & Production Bundle Checks**:
-  - `npx tsc --noEmit -p frontend/tsconfig.json`: 0 errors.
-  - `npm run build` (`vite build`): succeeded cleanly.
+### Verified
+- `tests/servicePhase6Frontend.test.tsx`: **7/7 passed** (updated assertion for honest `Available (self-reported)` label; confirmed `generate-case-file-btn` stays disabled until `review-confirm-checkbox` is checked).
+- `tests/serviceFinalStabilization.test.ts`: verified printable HTML includes Devanagari/Gurmukhi fonts, `@page`, `My own land`, `Demo Reference Pack (Non-Official Preview)`, and zero leaked internal enums.
+- `npx tsc --noEmit -p frontend/tsconfig.json` & `lint_applet`: **0 errors**.
+- `compile_applet` (production build): **Build succeeded**.
 
-### Verification Boundary (Honest Reporting)
-- **Headless Browser Screenshots**: Neither Chromium/Chrome nor Playwright browser binaries are installed inside this container runtime (`which chromium chromium-browser google-chrome` returned none). Therefore, pixel-rendered headless screenshots at `360px` / `768px` / `1440px` were **not** executed in-container and should be inspected on a local workstation or staging preview before final demo day.
+### Honest Limitation (Headless Browser)
+- Checked container environment with `which chromium chromium-browser google-chrome playwright`: **`NO_HEADLESS_BROWSER`**. Pixel-rendered screenshots at `360px` / `768px` / `1440px` were **not** captured inside this container and should be visually checked in a desktop/mobile browser before final demo day.

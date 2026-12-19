@@ -97,7 +97,7 @@ describe('EY Techathon PS1 Final Remediation — End-to-End Integration', () => 
     expect(forgedDraftRes.body.error).toBe('INVALID_VOICE_DRAFT');
 
     // 5. Submit confirmed voice draft (zero Gemini calls via deterministicNlu!)
-    const budgetBefore = getGeminiBudgetStatus();
+    const budgetBefore = await getGeminiBudgetStatus();
     const confirmVoiceRes = await agent
       .post(`/api/v1/service/sessions/${sessionId}/turns/message`)
       .set('X-Requested-With', 'MandiSaathi')
@@ -112,7 +112,7 @@ describe('EY Techathon PS1 Final Remediation — End-to-End Integration', () => 
       });
     expect(confirmVoiceRes.status).toBe(200);
     expect(confirmVoiceRes.headers['cache-control']).toContain('no-store');
-    const budgetAfter = getGeminiBudgetStatus();
+    const budgetAfter = await getGeminiBudgetStatus();
     expect(budgetAfter.deterministicSkips).toBeGreaterThan(budgetBefore.deterministicSkips);
     expect(budgetAfter.requestsUsed).toBe(budgetBefore.requestsUsed);
 

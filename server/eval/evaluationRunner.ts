@@ -14,6 +14,7 @@ import {
   type GroundedExplanationOutput,
   type NluExtractionOutput,
 } from '../integrations/geminiClient.ts';
+import { isGnaniConfigured, transcribeWithGnani } from '../integrations/gnaniClient.ts';
 import { DEV_JOURNEY_CODE, DEV_PACK_VERSION } from '../../src/db/seedServiceJourneys.ts';
 import { buildDeterministicGroundedSummary } from '../services/claimVerificationService.ts';
 import { knowledgeIngestionService } from '../services/knowledgeIngestionService.ts';
@@ -23,9 +24,14 @@ import { ServiceOrchestrator } from '../services/serviceOrchestrator.ts';
 export type DatasetSplit = 'DEV' | 'HELD_OUT' | 'ALL';
 export type EvalExecutionType = 'MOCKED_INTEGRATION' | 'LIVE_PROVIDER';
 export type EvalMode = 'NAVIGATOR' | 'BASELINE_FAQ';
+export type EvalAudioMode = 'TRANSCRIPT_FIXTURE' | 'LIVE_GNANI_STT';
 
 export interface EvalTurnFixture {
   text: string;
+  audioPath?: string;
+  audioMimeType?: string;
+  language?: string;
+  userCorrectedTranscript?: boolean;
   simulatedExtraction?: {
     intent: 'SERVICE_INTAKE' | 'EDIT_FACT' | 'ASK_QUESTION' | 'REQUEST_HUMAN_HELP' | 'OUT_OF_SCOPE';
     language: string;
@@ -56,7 +62,11 @@ export interface EvalScenarioFixture {
     | 'FACT_CORRECTION'
     | 'OUT_OF_SCOPE_REFUSAL'
     | 'INSUFFICIENT_EVIDENCE'
-    | 'PROVIDER_FAILURE_RECOVERY';
+    | 'PROVIDER_FAILURE_RECOVERY'
+    | 'AMBIGUOUS_FAMILY_LAND'
+    | 'LANGUAGE_SWITCH'
+    | 'INTERRUPTED_SHORT_UTTERANCE'
+    | 'NUMBERS_DATES';
   referenceTranscript?: string;
   hypothesisTranscript?: string;
   injectProviderError?: GeminiErrorCode;
@@ -100,6 +110,10 @@ export interface EvalMetricsSummary {
   geminiCallCount: number;
   totalInputTokens: number;
   totalOutputTokens: number;
+  speechEvaluationSource: 'NO_AUDIO_FIXTURES' | 'TRANSCRIPT_FIXTURES_ONLY' | 'LIVE_GNANI_STT';
+  speechCorrectionFrequency: number | null;
+  sttLatencyP50Ms: number | null;
+  sttLatencyP95Ms: number | null;
   externalUnseenTrackNote: string;
 }
 
@@ -270,11 +284,17 @@ export async function runServiceEvaluation(options: {
   datasetSplit: DatasetSplit;
   executionType: EvalExecutionType;
   mode: EvalMode;
+  audioMode?: EvalAudioMode;
   journeyCode?: string;
   packVersion?: string;
   datasetPath?: string;
   persist?: boolean;
 }): Promise<EvalRunRecord> {
+  const audioMode: EvalAudioMode = options.audioMode || 'TRANSCRIPT_FIXTURE';
+  if (audioMode === 'LIVE_GNANI_STT' && !isGnaniConfigured()) {
+    throw new Error('LIVE_GNANI_STT evaluation requires GNANI_API_KEY configured on server (no mock fallback permitted).');
+  }
+
   const dataset = await loadEvalDataset(options.datasetPath);
   const scenarios =
     options.datasetSplit === 'ALL'
@@ -287,6 +307,10 @@ export async function runServiceEvaluation(options: {
   const werScores: number[] = [];
   const cerScores: number[] = [];
   const latencies: number[] = [];
+  const sttLatencies: number[] = [];
+  let totalSpeechTurns = 0;
+  let speechCorrectionTurns = 0;
+  let liveAudioProcessedCount = 0;
   let entityCorrect = 0;
   let entityTotal = 0;
   let codeMixedCompleted = 0;
@@ -303,7 +327,6 @@ export async function runServiceEvaluation(options: {
   let failureTotal = 0;
   let completedJourneys = 0;
   const tokenUsages: GeminiUsageStats[] = [];
-  const budgetBefore = getGeminiBudgetStatus();
 
   const scenarioResults: ScenarioEvalOutcome[] = [];
 
@@ -317,6 +340,9 @@ export async function runServiceEvaluation(options: {
     process.env.GEMINI_NLU_MODEL = prevNluModel || 'fixture-eval-nlu-model';
     process.env.GEMINI_EXPLANATION_MODEL = prevExpModel || 'fixture-eval-explanation-model';
   }
+
+  const budgetBefore = await getGeminiBudgetStatus();
+  let budgetAfter = budgetBefore;
 
   try {
     for (const scenario of scenarios) {
@@ -450,11 +476,41 @@ export async function runServiceEvaluation(options: {
 
       for (const turn of scenario.turns) {
         turnRef.current = turn;
+        let effectiveText = turn.text;
+        const turnLang = turn.language || scenario.language;
+        if (turn.userCorrectedTranscript) {
+          speechCorrectionTurns += 1;
+        }
+        if (audioMode === 'LIVE_GNANI_STT' && turn.audioPath) {
+          totalSpeechTurns += 1;
+          const resolvedAudio = path.resolve(process.cwd(), turn.audioPath);
+          const audioBuf = await fs.readFile(resolvedAudio);
+          const sttRes = await transcribeWithGnani(
+            audioBuf,
+            path.basename(resolvedAudio),
+            turn.audioMimeType || 'audio/wav',
+            turnLang,
+          );
+          if (!sttRes.ok) {
+            notes.push(`Live Gnani STT error (${sttRes.errorCode}): ${sttRes.errorMessage}`);
+            continue;
+          }
+          liveAudioProcessedCount += 1;
+          sttLatencies.push(sttRes.sttLatencyMs);
+          effectiveText = sttRes.transcript;
+          if (scenario.referenceTranscript) {
+            werScores.push(computeWordErrorRate(scenario.referenceTranscript, effectiveText));
+            cerScores.push(computeCharErrorRate(scenario.referenceTranscript, effectiveText));
+          }
+        } else if (scenario.hypothesisTranscript) {
+          totalSpeechTurns += 1;
+        }
+
         const res = await orchestrator.processConfirmedMessage({
           sessionPublicId: snapshot.sessionPublicId,
           presentedCookie: created.cookieValue,
-          text: turn.text,
-          language: scenario.language,
+          text: effectiveText,
+          language: turnLang,
           expectedVersion: snapshot.version,
           confirmedByUser: true,
           generateTts: false,
@@ -619,6 +675,7 @@ export async function runServiceEvaluation(options: {
         notes,
       });
     }
+    budgetAfter = await getGeminiBudgetStatus();
   } finally {
     if (options.executionType === 'MOCKED_INTEGRATION') {
       if (prevApiKey === undefined) delete process.env.GEMINI_API_KEY;
@@ -653,7 +710,6 @@ export async function runServiceEvaluation(options: {
     }
   }
 
-  const budgetAfter = getGeminiBudgetStatus();
   const totalInputTokens = measuredUsages.reduce((acc, u) => acc + (u.inputTokens || 0), 0);
   const totalOutputTokens = measuredUsages.reduce((acc, u) => acc + (u.outputTokens || 0), 0);
 
@@ -695,6 +751,16 @@ export async function runServiceEvaluation(options: {
     geminiCallCount: Math.max(0, budgetAfter.requestsUsed - budgetBefore.requestsUsed),
     totalInputTokens,
     totalOutputTokens,
+    speechEvaluationSource:
+      audioMode === 'LIVE_GNANI_STT' && liveAudioProcessedCount > 0
+        ? 'LIVE_GNANI_STT'
+        : werScores.length > 0
+        ? 'TRANSCRIPT_FIXTURES_ONLY'
+        : 'NO_AUDIO_FIXTURES',
+    speechCorrectionFrequency:
+      totalSpeechTurns > 0 ? Number((speechCorrectionTurns / totalSpeechTurns).toFixed(4)) : null,
+    sttLatencyP50Ms: sttLatencies.length > 0 ? percentile(sttLatencies, 50) : null,
+    sttLatencyP95Ms: sttLatencies.length > 0 ? percentile(sttLatencies, 95) : null,
     externalUnseenTrackNote:
       'Billion Voices Reality Test (5%) is an unseen organizer-administered evaluation and is intentionally excluded from in-repo benchmark claims.',
   };

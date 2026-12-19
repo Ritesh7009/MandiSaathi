@@ -1,6 +1,12 @@
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
 import { ENV } from '../config/env.ts';
+import {
+  aiUsageLedgerService,
+  computeAiAccountScope,
+  estimateRequestTokens,
+  type AiBudgetStatusSnapshot,
+} from '../services/aiUsageLedgerService.ts';
 import type { IntakeSlotConfig, JourneyConfig } from '../types/serviceTypes.ts';
 import type { RetrievedChunkResult } from '../services/knowledgeRetrievalService.ts';
 
@@ -64,89 +70,41 @@ export interface GeminiInteractionAdapter {
   embedText(params: { model: string; text: string; timeoutMs: number }): Promise<number[]>;
 }
 
-interface DailyBudgetCounter {
-  utcDay: string;
-  requestsUsed: number;
-  tokensUsed: number;
-  deterministicSkips: number;
-  knowledgeCacheHits: number;
-}
-
-const budgetState: DailyBudgetCounter = {
-  utcDay: new Date().toISOString().slice(0, 10),
-  requestsUsed: 0,
-  tokensUsed: 0,
-  deterministicSkips: 0,
-  knowledgeCacheHits: 0,
-};
-
-function rolloverBudgetDayIfNeeded() {
-  const today = new Date().toISOString().slice(0, 10);
-  if (budgetState.utcDay !== today) {
-    budgetState.utcDay = today;
-    budgetState.requestsUsed = 0;
-    budgetState.tokensUsed = 0;
-    budgetState.deterministicSkips = 0;
-    budgetState.knowledgeCacheHits = 0;
-  }
+function getGeminiAccountScope(): string {
+  return computeAiAccountScope(ENV.GEMINI_API_KEY);
 }
 
 export function resetGeminiBudgetForTests() {
-  budgetState.utcDay = new Date().toISOString().slice(0, 10);
-  budgetState.requestsUsed = 0;
-  budgetState.tokensUsed = 0;
-  budgetState.deterministicSkips = 0;
-  budgetState.knowledgeCacheHits = 0;
+  aiUsageLedgerService.resetMemoryForTests();
 }
 
-export function recordDeterministicNluSkip() {
-  rolloverBudgetDayIfNeeded();
-  budgetState.deterministicSkips += 1;
+export async function recordDeterministicNluSkip(): Promise<void> {
+  await aiUsageLedgerService
+    .recordDeterministicSkip({
+      provider: 'GEMINI',
+      accountScope: getGeminiAccountScope(),
+      model: 'deterministic_local',
+    })
+    .catch(() => {});
 }
 
-export function recordKnowledgeCacheHit() {
-  rolloverBudgetDayIfNeeded();
-  budgetState.knowledgeCacheHits += 1;
+export async function recordKnowledgeCacheHit(): Promise<void> {
+  await aiUsageLedgerService
+    .recordKnowledgeCacheHit({
+      provider: 'GEMINI',
+      accountScope: getGeminiAccountScope(),
+      model: 'knowledge_cache',
+    })
+    .catch(() => {});
 }
 
-export function getGeminiBudgetStatus() {
-  rolloverBudgetDayIfNeeded();
-  return {
-    utcDay: budgetState.utcDay,
-    requestsUsed: budgetState.requestsUsed,
+export async function getGeminiBudgetStatus(): Promise<AiBudgetStatusSnapshot> {
+  return aiUsageLedgerService.getStatus({
+    provider: 'GEMINI',
+    accountScope: getGeminiAccountScope(),
     maxDailyRequests: ENV.GEMINI_DAILY_MAX_REQUESTS,
-    tokensUsed: budgetState.tokensUsed,
     maxDailyTokens: ENV.GEMINI_DAILY_MAX_TOKENS,
-    deterministicSkips: budgetState.deterministicSkips,
-    knowledgeCacheHits: budgetState.knowledgeCacheHits,
-    withinBudget:
-      budgetState.requestsUsed < ENV.GEMINI_DAILY_MAX_REQUESTS &&
-      budgetState.tokensUsed < ENV.GEMINI_DAILY_MAX_TOKENS,
-  };
-}
-
-function checkAndReserveBudget(): { ok: true } | { ok: false; message: string } {
-  rolloverBudgetDayIfNeeded();
-  if (budgetState.requestsUsed >= ENV.GEMINI_DAILY_MAX_REQUESTS) {
-    return {
-      ok: false,
-      message: `Daily AI request budget reached (${budgetState.requestsUsed}/${ENV.GEMINI_DAILY_MAX_REQUESTS}). Deterministic intake & citations continue working.`,
-    };
-  }
-  if (budgetState.tokensUsed >= ENV.GEMINI_DAILY_MAX_TOKENS) {
-    return {
-      ok: false,
-      message: `Daily AI token budget reached (${budgetState.tokensUsed}/${ENV.GEMINI_DAILY_MAX_TOKENS}). Deterministic intake & citations continue working.`,
-    };
-  }
-  budgetState.requestsUsed += 1;
-  return { ok: true };
-}
-
-function commitTokenUsage(usage: GeminiUsageStats) {
-  rolloverBudgetDayIfNeeded();
-  const total = Math.max(0, usage.inputTokens || 0) + Math.max(0, usage.outputTokens || 0);
-  budgetState.tokensUsed += total;
+  });
 }
 
 let cachedClient: GoogleGenAI | null = null;
@@ -316,11 +274,6 @@ export class GeminiNavigatorClient {
       };
     }
 
-    const budget = checkAndReserveBudget();
-    if (!budget.ok) {
-      return { ok: false, errorCode: 'AI_DAILY_BUDGET_EXCEEDED', message: budget.message };
-    }
-
     const boundedUtterance = input.redactedUserText.slice(0, 600);
     const slotMenu = input.journey.intakeSlots.map((s) => ({
       slotKey: s.slotKey,
@@ -396,16 +349,35 @@ export class GeminiNavigatorClient {
       ],
     };
 
+    const maxOutputTokens = 380;
+    const estimatedTokens = estimateRequestTokens(prompt, maxOutputTokens);
+    const reservationRes = await aiUsageLedgerService.reserve({
+      provider: 'GEMINI',
+      accountScope: getGeminiAccountScope(),
+      model: ENV.GEMINI_NLU_MODEL,
+      estimatedTokens,
+      maxDailyRequests: ENV.GEMINI_DAILY_MAX_REQUESTS,
+      maxDailyTokens: ENV.GEMINI_DAILY_MAX_TOKENS,
+      language: input.language,
+    });
+    if (!reservationRes.ok) {
+      return { ok: false, errorCode: 'AI_DAILY_BUDGET_EXCEEDED', message: reservationRes.message };
+    }
+
     try {
       const resp = await this.adapter.createStructuredInteraction({
         model: ENV.GEMINI_NLU_MODEL,
         prompt,
         schema: jsonSchema,
         timeoutMs: ENV.GEMINI_TIMEOUT_MS,
-        maxOutputTokens: 380,
+        maxOutputTokens,
       });
 
-      commitTokenUsage(resp.usage);
+      await aiUsageLedgerService.reconcile(reservationRes.reservation, {
+        succeeded: true,
+        inputTokens: resp.usage.inputTokens,
+        outputTokens: resp.usage.outputTokens,
+      });
       const parsedJson = JSON.parse(stripJsonCodeFences(resp.text));
       const validated = NluExtractionOutputSchema.safeParse(parsedJson);
       if (!validated.success) {
@@ -423,6 +395,16 @@ export class GeminiNavigatorClient {
       };
     } catch (err) {
       const classified = classifyProviderError(err);
+      const safeRelease =
+        classified.code === 'AI_QUOTA_EXCEEDED' ||
+        classified.code === 'AI_MODEL_UNAVAILABLE' ||
+        classified.code === 'AI_UNCONFIGURED';
+      await aiUsageLedgerService.reconcile(reservationRes.reservation, {
+        succeeded: false,
+        inputTokens: null,
+        outputTokens: null,
+        releaseReservationOnFailure: safeRelease,
+      });
       return { ok: false, errorCode: classified.code, message: classified.message };
     }
   }
@@ -457,11 +439,6 @@ export class GeminiNavigatorClient {
         },
         usage: { inputTokens: 0, outputTokens: 0 },
       };
-    }
-
-    const budget = checkAndReserveBudget();
-    if (!budget.ok) {
-      return { ok: false, errorCode: 'AI_DAILY_BUDGET_EXCEEDED', message: budget.message };
     }
 
     // Bound context strictly to top chunks (free-tier token conservation) & treat chunk text as untrusted data
@@ -509,16 +486,35 @@ export class GeminiNavigatorClient {
       required: ['replyText', 'claims', 'insufficientEvidence'],
     };
 
+    const maxOutputTokens = 520;
+    const estimatedTokens = estimateRequestTokens(prompt, maxOutputTokens);
+    const reservationRes = await aiUsageLedgerService.reserve({
+      provider: 'GEMINI',
+      accountScope: getGeminiAccountScope(),
+      model: ENV.GEMINI_EXPLANATION_MODEL,
+      estimatedTokens,
+      maxDailyRequests: ENV.GEMINI_DAILY_MAX_REQUESTS,
+      maxDailyTokens: ENV.GEMINI_DAILY_MAX_TOKENS,
+      language: input.language,
+    });
+    if (!reservationRes.ok) {
+      return { ok: false, errorCode: 'AI_DAILY_BUDGET_EXCEEDED', message: reservationRes.message };
+    }
+
     try {
       const resp = await this.adapter.createStructuredInteraction({
         model: ENV.GEMINI_EXPLANATION_MODEL,
         prompt,
         schema: jsonSchema,
         timeoutMs: ENV.GEMINI_TIMEOUT_MS,
-        maxOutputTokens: 520,
+        maxOutputTokens,
       });
 
-      commitTokenUsage(resp.usage);
+      await aiUsageLedgerService.reconcile(reservationRes.reservation, {
+        succeeded: true,
+        inputTokens: resp.usage.inputTokens,
+        outputTokens: resp.usage.outputTokens,
+      });
       const parsedJson = JSON.parse(stripJsonCodeFences(resp.text));
       const validated = GroundedExplanationOutputSchema.safeParse(parsedJson);
       if (!validated.success) {
@@ -536,6 +532,16 @@ export class GeminiNavigatorClient {
       };
     } catch (err) {
       const classified = classifyProviderError(err);
+      const safeRelease =
+        classified.code === 'AI_QUOTA_EXCEEDED' ||
+        classified.code === 'AI_MODEL_UNAVAILABLE' ||
+        classified.code === 'AI_UNCONFIGURED';
+      await aiUsageLedgerService.reconcile(reservationRes.reservation, {
+        succeeded: false,
+        inputTokens: null,
+        outputTokens: null,
+        releaseReservationOnFailure: safeRelease,
+      });
       return { ok: false, errorCode: classified.code, message: classified.message };
     }
   }
@@ -547,9 +553,17 @@ export class GeminiNavigatorClient {
     if (!ENV.GEMINI_EMBEDDING_MODEL) {
       return { ok: false, errorCode: 'AI_MODEL_NOT_CONFIGURED', message: 'GEMINI_EMBEDDING_MODEL not set.' };
     }
-    const budget = checkAndReserveBudget();
-    if (!budget.ok) {
-      return { ok: false, errorCode: 'AI_DAILY_BUDGET_EXCEEDED', message: budget.message };
+    const estimatedTokens = estimateRequestTokens(text.slice(0, 2000), 0);
+    const reservationRes = await aiUsageLedgerService.reserve({
+      provider: 'GEMINI',
+      accountScope: getGeminiAccountScope(),
+      model: ENV.GEMINI_EMBEDDING_MODEL,
+      estimatedTokens,
+      maxDailyRequests: ENV.GEMINI_DAILY_MAX_REQUESTS,
+      maxDailyTokens: ENV.GEMINI_DAILY_MAX_TOKENS,
+    });
+    if (!reservationRes.ok) {
+      return { ok: false, errorCode: 'AI_DAILY_BUDGET_EXCEEDED', message: reservationRes.message };
     }
     try {
       const values = await this.adapter.embedText({
@@ -557,9 +571,25 @@ export class GeminiNavigatorClient {
         text,
         timeoutMs: ENV.GEMINI_TIMEOUT_MS,
       });
+      // Embedding SDK endpoint does not reliably return token counts; disclose honestly via missingUsageCount
+      await aiUsageLedgerService.reconcile(reservationRes.reservation, {
+        succeeded: true,
+        inputTokens: null,
+        outputTokens: null,
+      });
       return { ok: true, values };
     } catch (err) {
       const classified = classifyProviderError(err);
+      const safeRelease =
+        classified.code === 'AI_QUOTA_EXCEEDED' ||
+        classified.code === 'AI_MODEL_UNAVAILABLE' ||
+        classified.code === 'AI_UNCONFIGURED';
+      await aiUsageLedgerService.reconcile(reservationRes.reservation, {
+        succeeded: false,
+        inputTokens: null,
+        outputTokens: null,
+        releaseReservationOnFailure: safeRelease,
+      });
       return { ok: false, errorCode: classified.code, message: classified.message };
     }
   }

@@ -543,6 +543,95 @@
         }
       ],
       "expectedGracefulFailure": true
+    },
+    {
+      "id": "dev_family_land_ambiguity",
+      "split": "DEV",
+      "language": "en",
+      "isCodeMixed": false,
+      "category": "AMBIGUOUS_FAMILY_LAND",
+      "turns": [
+        {
+          "text": "I am from Punjab Ludhiana selling wheat. The land belongs to my family.",
+          "simulatedExtraction": {
+            "intent": "SERVICE_INTAKE",
+            "language": "en",
+            "extractedFacts": {
+              "state": "Punjab",
+              "district": "Ludhiana",
+              "cropType": "Wheat"
+            },
+            "uncertaintyFlag": true,
+            "uncertaintyReason": "Family-owned land cannot be assumed as individual legal title.",
+            "requestedAction": "CONTINUE"
+          }
+        }
+      ],
+      "expectedPathwayCode": null,
+      "expectedReadinessStatus": "MISSING_REQUIRED_INFO",
+      "expectedFacts": {
+        "state": "Punjab",
+        "district": "Ludhiana",
+        "cropType": "Wheat"
+      },
+      "expectedStage": "MISSING_INFO_RESOLUTION"
+    },
+    {
+      "id": "held_language_switch_hi_en_pa",
+      "split": "HELD_OUT",
+      "language": "hi",
+      "isCodeMixed": true,
+      "category": "LANGUAGE_SWITCH",
+      "referenceTranscript": "मैं पंजाब लुधियाना से हूँ। I own the land and grow Wheat. ਮੇਰੇ ਕੋਲ ਆਧਾਰ ਮੋਬਾਈਲ, ਜਮਾਂਬੰਦੀ ਅਤੇ ਬੈਂਕ ਪਾਸਬੁੱਕ ਤਿਆਰ ਹੈ।",
+      "hypothesisTranscript": "मैं पंजाब लुधियाना से हूँ I own the land and grow wheat ਮੇਰੇ ਕੋਲ ਆਧਾਰ ਮੋਬਾਈਲ ਜਮਾਂਬੰਦੀ ਅਤੇ ਬੈਂਕ ਪਾਸਬੁੱਕ ਤਿਆਰ ਹੈ",
+      "turns": [
+        {
+          "text": "मैं पंजाब लुधियाना से हूँ।",
+          "language": "hi"
+        },
+        {
+          "text": "I own the land and grow Wheat.",
+          "language": "en"
+        },
+        {
+          "text": "ਮੇਰੇ ਕੋਲ ਆਧਾਰ ਮੋਬਾਈਲ, ਜਮਾਂਬੰਦੀ ਅਤੇ ਬੈਂਕ ਪਾਸਬੁੱਕ ਤਿਆਰ ਹੈ।",
+          "language": "pa"
+        }
+      ],
+      "expectedPathwayCode": "OWNER_CULTIVATOR_MSP",
+      "expectedReadinessStatus": "SELF_REPORTED_READY_FOR_SUBMISSION",
+      "expectedFacts": {
+        "state": "Punjab",
+        "district": "Ludhiana",
+        "cropType": "Wheat",
+        "cultivatorType": "OWNER",
+        "hasAadhaarLinkedMobileReady": true,
+        "hasLandRecordCopyReady": true,
+        "hasAadhaarSeededBankAccountReady": true
+      },
+      "expectedMissingDocCodes": [],
+      "expectedStage": "USER_CONFIRMATION"
+    },
+    {
+      "id": "held_interrupted_short_utterance",
+      "split": "HELD_OUT",
+      "language": "hi",
+      "isCodeMixed": true,
+      "category": "INTERRUPTED_SHORT_UTTERANCE",
+      "referenceTranscript": "uh haan Punjab Ludhiana...",
+      "hypothesisTranscript": "uh haan Punjab",
+      "turns": [
+        {
+          "text": "uh haan Punjab",
+          "userCorrectedTranscript": true
+        }
+      ],
+      "expectedPathwayCode": null,
+      "expectedReadinessStatus": "MISSING_REQUIRED_INFO",
+      "expectedFacts": {
+        "state": "Punjab"
+      },
+      "expectedStage": "MISSING_INFO_RESOLUTION"
     }
   ]
 }

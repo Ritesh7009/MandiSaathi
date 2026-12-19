@@ -100,6 +100,7 @@ export const serviceApi = {
       draftId?: string | null;
       generateTts?: boolean;
     },
+    idempotencyKey?: string,
   ): Promise<{
     snapshot: ServiceSessionSnapshot;
     assistantReply: string;
@@ -112,7 +113,7 @@ export const serviceApi = {
     serviceFetch(`/api/v1/service/sessions/${encodeURIComponent(sessionPublicId)}/turns/message`, {
       method: 'POST',
       isMutation: true,
-      idempotencyKey: newIdempotencyKey(),
+      idempotencyKey: idempotencyKey || newIdempotencyKey(),
       body: JSON.stringify(payload),
     }),
 
@@ -120,22 +121,24 @@ export const serviceApi = {
     sessionPublicId: string,
     updates: Record<string, unknown>,
     expectedVersion: number,
+    idempotencyKey?: string,
   ): Promise<{ snapshot: ServiceSessionSnapshot; replayedFromIdempotency: boolean }> =>
     serviceFetch(`/api/v1/service/sessions/${encodeURIComponent(sessionPublicId)}/facts`, {
       method: 'PATCH',
       isMutation: true,
-      idempotencyKey: newIdempotencyKey(),
+      idempotencyKey: idempotencyKey || newIdempotencyKey(),
       body: JSON.stringify({ updates, expectedVersion }),
     }),
 
   confirmCaseFile: (
     sessionPublicId: string,
     expectedVersion: number,
+    idempotencyKey?: string,
   ): Promise<{ caseFile: CaseFileDto; snapshot: ServiceSessionSnapshot; replayedFromIdempotency: boolean }> =>
     serviceFetch(`/api/v1/service/sessions/${encodeURIComponent(sessionPublicId)}/confirm`, {
       method: 'POST',
       isMutation: true,
-      idempotencyKey: newIdempotencyKey(),
+      idempotencyKey: idempotencyKey || newIdempotencyKey(),
       body: JSON.stringify({ expectedVersion }),
     }),
 
@@ -144,11 +147,12 @@ export const serviceApi = {
     reason: string,
     citizenNote: string,
     expectedVersion: number,
+    idempotencyKey?: string,
   ): Promise<{ referral: CitizenReferralDto; snapshot: ServiceSessionSnapshot }> =>
     serviceFetch(`/api/v1/service/sessions/${encodeURIComponent(sessionPublicId)}/escalate`, {
       method: 'POST',
       isMutation: true,
-      idempotencyKey: newIdempotencyKey(),
+      idempotencyKey: idempotencyKey || newIdempotencyKey(),
       body: JSON.stringify({ reason, citizenNote, expectedVersion }),
     }),
 

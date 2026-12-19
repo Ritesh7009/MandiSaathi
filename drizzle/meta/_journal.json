@@ -8,6 +8,13 @@
       "when": 1797607577906,
       "tag": "0000_condemned_bug",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797691863218,
+      "tag": "0001_abnormal_hydra",
+      "breakpoints": true
     }
   ]
 }

@@ -3,6 +3,7 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { ENV } from '../config/env.ts';
+import { getGeminiBudgetStatus } from '../integrations/geminiClient.ts';
 import {
   buildApiError,
   isAdminRequest,
@@ -48,7 +49,7 @@ const CreateSessionBodySchema = z.object({
 const ConfirmedTurnBodySchema = z.object({
   text: z.string().max(1500),
   language: z.string().trim().min(2).max(10).optional(),
-  expectedVersion: z.number().int().min(1).optional(),
+  expectedVersion: z.number().int().min(1),
   confirmedByUser: z.boolean().optional(),
   draftId: z.string().trim().min(4).max(64).nullable().optional(),
   generateTts: z.boolean().optional(),
@@ -58,18 +59,34 @@ const PatchFactsBodySchema = z.object({
   updates: z.record(z.string(), z.unknown()).refine((u) => Object.keys(u).length > 0, {
     message: 'updates object must contain at least one field.',
   }),
-  expectedVersion: z.number().int().min(1).optional(),
+  expectedVersion: z.number().int().min(1),
 });
 
 const ConfirmBodySchema = z.object({
-  expectedVersion: z.number().int().min(1).optional(),
+  expectedVersion: z.number().int().min(1),
 });
 
 const EscalateBodySchema = z.object({
   reason: z.string().trim().min(2).max(250).optional(),
   citizenNote: z.string().max(800).nullable().optional(),
-  expectedVersion: z.number().int().min(1).optional(),
+  expectedVersion: z.number().int().min(1),
 });
+
+function requireIdempotencyKeyHeader(req: Request, res: Response): string | null {
+  const key = req.header('Idempotency-Key')?.trim() || '';
+  if (key.length < 6 || key.length > 128) {
+    res.status(400).json(
+      buildApiError(
+        400,
+        'IDEMPOTENCY_KEY_REQUIRED',
+        'Idempotency-Key header (6-128 chars) is required for this mutation.',
+        req.path,
+      ),
+    );
+    return null;
+  }
+  return key;
+}
 
 function asyncHandler(
   fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown> | unknown,
@@ -240,14 +257,24 @@ export function createServiceRouter() {
       const sessionPublicId = String(req.params.id || '').trim();
       if (!checkSessionTurnRateLimit(sessionPublicId, req.path, res)) return;
 
+      const idempotencyKey = requireIdempotencyKeyHeader(req, res);
+      if (!idempotencyKey) return;
+
       const parsed = ConfirmedTurnBodySchema.safeParse(req.body ?? {});
       if (!parsed.success) {
+        const missingVersion = parsed.error.issues.some((i) => i.path[0] === 'expectedVersion');
         return res
           .status(400)
-          .json(buildApiError(400, 'VALIDATION_ERROR', parsed.error.issues[0]?.message || 'Invalid turn payload.', req.path));
+          .json(
+            buildApiError(
+              400,
+              missingVersion ? 'VERSION_REQUIRED' : 'VALIDATION_ERROR',
+              parsed.error.issues[0]?.message || 'Invalid turn payload.',
+              req.path,
+            ),
+          );
       }
 
-      const idempotencyKey = req.header('Idempotency-Key')?.trim() || undefined;
       const result = await serviceOrchestrator.processConfirmedMessage({
         sessionPublicId,
         presentedCookie: extractPresentedServiceCookie(req),
@@ -278,14 +305,24 @@ export function createServiceRouter() {
       const sessionPublicId = String(req.params.id || '').trim();
       if (!checkSessionTurnRateLimit(sessionPublicId, req.path, res)) return;
 
+      const idempotencyKey = requireIdempotencyKeyHeader(req, res);
+      if (!idempotencyKey) return;
+
       const parsed = PatchFactsBodySchema.safeParse(req.body ?? {});
       if (!parsed.success) {
+        const missingVersion = parsed.error.issues.some((i) => i.path[0] === 'expectedVersion');
         return res
           .status(400)
-          .json(buildApiError(400, 'VALIDATION_ERROR', parsed.error.issues[0]?.message || 'updates object is required.', req.path));
+          .json(
+            buildApiError(
+              400,
+              missingVersion ? 'VERSION_REQUIRED' : 'VALIDATION_ERROR',
+              parsed.error.issues[0]?.message || 'updates object and expectedVersion are required.',
+              req.path,
+            ),
+          );
       }
 
-      const idempotencyKey = req.header('Idempotency-Key')?.trim() || undefined;
       const result = await serviceOrchestrator.patchFacts({
         sessionPublicId,
         presentedCookie: extractPresentedServiceCookie(req),
@@ -315,14 +352,24 @@ export function createServiceRouter() {
       const sessionPublicId = String(req.params.id || '').trim();
       if (!checkSessionTurnRateLimit(sessionPublicId, req.path, res)) return;
 
+      const idempotencyKey = requireIdempotencyKeyHeader(req, res);
+      if (!idempotencyKey) return;
+
       const parsed = ConfirmBodySchema.safeParse(req.body ?? {});
       if (!parsed.success) {
+        const missingVersion = parsed.error.issues.some((i) => i.path[0] === 'expectedVersion');
         return res
           .status(400)
-          .json(buildApiError(400, 'VALIDATION_ERROR', parsed.error.issues[0]?.message || 'Invalid confirm payload.', req.path));
+          .json(
+            buildApiError(
+              400,
+              missingVersion ? 'VERSION_REQUIRED' : 'VALIDATION_ERROR',
+              parsed.error.issues[0]?.message || 'expectedVersion is required to confirm.',
+              req.path,
+            ),
+          );
       }
 
-      const idempotencyKey = req.header('Idempotency-Key')?.trim() || undefined;
       const result = await serviceOrchestrator.confirmAndGenerateCaseFile({
         sessionPublicId,
         presentedCookie: extractPresentedServiceCookie(req),
@@ -352,14 +399,24 @@ export function createServiceRouter() {
       const sessionPublicId = String(req.params.id || '').trim();
       if (!checkSessionTurnRateLimit(sessionPublicId, req.path, res)) return;
 
+      const idempotencyKey = requireIdempotencyKeyHeader(req, res);
+      if (!idempotencyKey) return;
+
       const parsed = EscalateBodySchema.safeParse(req.body ?? {});
       if (!parsed.success) {
+        const missingVersion = parsed.error.issues.some((i) => i.path[0] === 'expectedVersion');
         return res
           .status(400)
-          .json(buildApiError(400, 'VALIDATION_ERROR', parsed.error.issues[0]?.message || 'Invalid escalation payload.', req.path));
+          .json(
+            buildApiError(
+              400,
+              missingVersion ? 'VERSION_REQUIRED' : 'VALIDATION_ERROR',
+              parsed.error.issues[0]?.message || 'expectedVersion is required to escalate.',
+              req.path,
+            ),
+          );
       }
 
-      const idempotencyKey = req.header('Idempotency-Key')?.trim() || undefined;
       const result = await serviceOrchestrator.createEscalation({
         sessionPublicId,
         presentedCookie: extractPresentedServiceCookie(req),
@@ -637,6 +694,17 @@ export function createServiceRouter() {
       }
       const runs = await listEvalRuns(Math.min(50, Math.max(1, Number(req.query.limit || 20) || 20)));
       return res.json({ runs });
+    }),
+  );
+
+  router.get(
+    '/admin/ai-usage',
+    asyncHandler(async (req: Request, res: Response) => {
+      if (!isAdminRequest(req)) {
+        return res.status(403).json(buildApiError(403, 'Forbidden', 'Admin authorization required.', req.path));
+      }
+      const usage = await getGeminiBudgetStatus();
+      return res.json({ usage });
     }),
   );
 

@@ -19,16 +19,12 @@ import { PriceIntelligence } from './pages/PriceIntelligence';
 import { MandiComparison } from './pages/MandiComparison';
 import { CropEncyclopedia } from './pages/CropEncyclopedia';
 import { More } from './pages/More';
+import { ServiceNavigator } from './pages/ServiceNavigator';
+import { MyCases } from './pages/MyCases';
 
 const NotFound = lazy(() => import('./pages/NotFound').then((m) => ({ default: m.NotFound })));
 const LegalDisclosures = lazy(() =>
   import('./pages/LegalDisclosures').then((m) => ({ default: m.LegalDisclosures }))
-);
-const ServiceNavigator = lazy(() =>
-  import('./pages/ServiceNavigator').then((m) => ({ default: m.ServiceNavigator }))
-);
-const MyCases = lazy(() =>
-  import('./pages/MyCases').then((m) => ({ default: m.MyCases }))
 );
 
 const queryClient = new QueryClient({

@@ -2,10 +2,9 @@
 FROM node:22-alpine AS builder
 WORKDIR /app
 
-COPY package.json package-lock.json* ./
-COPY frontend/package.json frontend/package-lock.json* ./frontend/
-RUN npm ci || npm install
-RUN npm --workspace=frontend install || true
+COPY package.json package-lock.json ./
+COPY frontend/package.json ./frontend/
+RUN npm ci
 
 COPY . .
 RUN npm run build

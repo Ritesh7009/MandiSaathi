@@ -114,18 +114,100 @@ function escapeHtml(raw: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+const HUMAN_SLOT_LABELS: Record<string, string> = {
+  state: 'State',
+  district: 'District',
+  cropType: 'Crop',
+  cultivatorType: 'Land Arrangement',
+  hasAadhaarLinkedMobileReady: 'Aadhaar-linked mobile (OTP) ready',
+  hasLandRecordCopyReady: 'Land record copy (Jamabandi / Khatauni) ready',
+  hasOwnerConsentLeaseDocReady: 'Landowner consent / lease document ready',
+  hasWrittenLeaseOrConsentReady: 'Written lease or consent ready',
+  hasAadhaarSeededBankAccountReady: 'DBT / NPCI-seeded bank account ready',
+};
+
+function humanizeSlotKey(slotKey: string): string {
+  if (HUMAN_SLOT_LABELS[slotKey]) return HUMAN_SLOT_LABELS[slotKey]!;
+  return slotKey
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .replace(/^./, (c) => c.toUpperCase());
+}
+
+function humanizeFactValue(val: unknown): string {
+  if (typeof val === 'boolean') return val ? 'Yes' : 'No';
+  const raw = String(val ?? '');
+  if (raw === 'OWNER') return 'My own land';
+  if (raw === 'TENANT_LEASE') return 'Rented / leased land';
+  if (raw === 'SHARECROPPER') return 'Sharecropped land';
+  return raw.replace(/_/g, ' ');
+}
+
+function humanizeReadinessStatus(status: ReadinessStatus): string {
+  if (status === 'SELF_REPORTED_READY_FOR_SUBMISSION') {
+    return 'Ready for center visit (based on your answers)';
+  }
+  if (status === 'ESCALATED_FOR_HUMAN_ASSISTANCE') {
+    return 'Human helpdesk referral prepared';
+  }
+  if (status === 'REQUIRES_CLARIFICATION_OR_REVIEW') {
+    return 'Needs clarification or review';
+  }
+  return 'Details or documents still needed';
+}
+
+function humanizeChecklistStatus(status: string): string {
+  if (status === 'PROVIDED') return 'Available (self-reported)';
+  if (status === 'MISSING') return 'Still needed';
+  if (status === 'NEEDS_CLARIFICATION') return 'Needs clarification';
+  if (status === 'NOT_APPLICABLE') return 'Not required';
+  return status.replace(/_/g, ' ');
+}
+
+function humanizeEvidenceCategory(category: string): string {
+  if (category === 'CITIZEN_SELF_REPORTED') return 'Self-reported by citizen';
+  if (category === 'SOURCE_BACKED_REQUIREMENT') return 'Referenced in guide';
+  if (category === 'INDEPENDENTLY_VERIFIED') return 'Independently verified';
+  if (category === 'UNRESOLVED') return 'Unresolved / needs check';
+  return category.replace(/_/g, ' ');
+}
+
 export function renderPrintableCaseFileHtml(payload: CaseFileStructuredPayload): string {
+  const isDemo = payload.packScope === 'DEVELOPMENT_DEMO';
+  const packClassificationLabel = isDemo
+    ? 'Demo Reference Pack (Non-Official Preview)'
+    : 'Organizer-Approved Reference Pack';
+
+  const docVersionMap = new Map(
+    payload.pinnedMetadata.sourceDocVersions.map((d) => [d.sourceId, d.version]),
+  );
+
   const factRows = payload.confirmedFacts
     .map(
       (f) =>
-        `<tr><td>${escapeHtml(f.slotKey)}</td><td>${escapeHtml(String(f.value))}</td><td>Confirmed in conversation</td></tr>`,
+        `<tr><td>${escapeHtml(humanizeSlotKey(f.slotKey))}</td><td>${escapeHtml(humanizeFactValue(f.value))}</td><td>Confirmed by citizen (not government-verified)</td></tr>`,
     )
     .join('');
 
   const checklistRows = payload.checklist
     .map(
       (c) =>
-        `<tr><td>${escapeHtml(c.titleEn)}<br/><small>${escapeHtml(c.titleHi)}</small></td><td><strong>${escapeHtml(c.status)}</strong></td><td>${escapeHtml(c.evidenceCategory)}</td><td>${escapeHtml(c.sourceId)} (${escapeHtml(c.pageOrSection)})</td></tr>`,
+        `<tr><td>${escapeHtml(c.titleEn)}<br/><small lang="hi">${escapeHtml(c.titleHi)}</small>${
+          c.titlePa ? `<br/><small lang="pa">${escapeHtml(c.titlePa)}</small>` : ''
+        }</td><td><strong>${escapeHtml(humanizeChecklistStatus(c.status))}</strong></td><td>${escapeHtml(
+          humanizeEvidenceCategory(c.evidenceCategory),
+        )}</td><td>${escapeHtml(c.sourceId)} · ${escapeHtml(c.pageOrSection)}</td></tr>`,
+    )
+    .join('');
+
+  const citationRows = payload.citations
+    .map(
+      (c) =>
+        `<tr><td><strong>${escapeHtml(c.documentTitle)}</strong><br/><small>${escapeHtml(c.sourceId)} (v${escapeHtml(
+          docVersionMap.get(c.sourceId) || payload.pinnedMetadata.knowledgePackVersion,
+        )})</small></td><td>${escapeHtml(c.pageOrSection)}</td><td>${escapeHtml(
+          c.relevantText,
+        )}</td><td>${escapeHtml(packClassificationLabel)}</td></tr>`,
     )
     .join('');
 
@@ -137,36 +219,102 @@ export function renderPrintableCaseFileHtml(payload: CaseFileStructuredPayload):
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>MandiSaathi Service-Readiness Case File — ${escapeHtml(payload.caseReference)}</title>
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; color: #0f2419; max-width: 840px; margin: 24px auto; padding: 0 16px; line-height: 1.5; }
-    .banner { background: #fef3c7; border: 1px solid #d97706; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; }
-    .meta { font-size: 13px; color: #466052; margin-bottom: 16px; }
-    table { width: 100%; border-collapse: collapse; margin: 12px 0 24px; font-size: 14px; }
-    th, td { border: 1px solid #d1dfd6; padding: 8px 10px; text-align: left; vertical-align: top; }
-    th { background: #eaf1ec; }
-    @media print { .no-print { display: none; } }
+    @page { size: A4; margin: 14mm; }
+    body {
+      font-family: 'Noto Sans Devanagari', 'Noto Sans Gurmukhi', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      color: #0f2419;
+      max-width: 820px;
+      margin: 20px auto;
+      padding: 0 16px 32px;
+      line-height: 1.5;
+      font-size: 14px;
+    }
+    h1 { font-size: 22px; margin: 12px 0 8px; }
+    h2 { font-size: 16px; margin: 20px 0 8px; border-bottom: 1px solid #d1dfd6; padding-bottom: 4px; }
+    .banner {
+      background: ${isDemo ? '#fef3c7' : '#eaf5ee'};
+      border: 1px solid ${isDemo ? '#d97706' : '#1b5e3a'};
+      padding: 12px 16px;
+      border-radius: 8px;
+      margin-bottom: 14px;
+    }
+    .meta { font-size: 12.5px; color: #365042; margin-bottom: 14px; }
+    .actions { margin-bottom: 16px; }
+    .print-btn {
+      background: #14532d;
+      color: #fff;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; font-size: 13px; table-layout: fixed; word-wrap: break-word; }
+    th, td { border: 1px solid #d1dfd6; padding: 7px 9px; text-align: left; vertical-align: top; }
+    th { background: #eaf1ec; font-weight: 600; }
+    section, .banner, tr { break-inside: avoid; page-break-inside: avoid; }
+    small { color: #466052; font-size: 11.5px; }
+    @media print {
+      body { margin: 0; padding: 0; max-width: 100%; }
+      .no-print { display: none !important; }
+    }
   </style>
 </head>
 <body>
-  <div class="banner">
-    <strong>Important Notice (${escapeHtml(payload.packScope)}):</strong> ${escapeHtml(payload.disclaimerText)}
+  <div class="actions no-print">
+    <button type="button" class="print-btn" onclick="window.print()">Print / Save as PDF</button>
   </div>
-  <h1>Citizen Service-Readiness Case File: ${escapeHtml(payload.caseReference)}</h1>
+  <div class="banner">
+    <strong>Important Notice — ${escapeHtml(packClassificationLabel)}:</strong>
+    ${escapeHtml(payload.disclaimerText)}
+  </div>
+  <h1>Citizen Service-Readiness Summary: ${escapeHtml(payload.caseReference)}</h1>
   <div class="meta">
-    Generated: ${escapeHtml(payload.generatedAt)} |
-    Journey: ${escapeHtml(payload.pinnedMetadata.journeyCode)} (${escapeHtml(payload.pinnedMetadata.journeyVersion)}) |
-    Pack: ${escapeHtml(payload.pinnedMetadata.knowledgePackVersion)} |
-    Status: <strong>${escapeHtml(payload.readinessStatus)}</strong>
+    Prepared on: ${escapeHtml(payload.generatedAt.slice(0, 19).replace('T', ' '))} UTC |
+    Reference Pack: ${escapeHtml(payload.pinnedMetadata.knowledgePackVersion)} |
+    Status: <strong>${escapeHtml(humanizeReadinessStatus(payload.readinessStatus))}</strong>
   </div>
   <p><em>${escapeHtml(payload.readinessScopeNoteEn)}</em></p>
-  <h2>Confirmed Conversational Facts</h2>
-  <table><thead><tr><th>Field</th><th>Value</th><th>Provenance</th></tr></thead><tbody>${factRows || '<tr><td colspan="3">None recorded</td></tr>'}</tbody></table>
-  <h2>Document Readiness Checklist</h2>
-  <table><thead><tr><th>Requirement</th><th>Status</th><th>Evidence Basis</th><th>Source Reference</th></tr></thead><tbody>${checklistRows}</tbody></table>
-  <h2>Citizen-Ready Next Steps (Not an Official Submission)</h2>
-  <p>${escapeHtml(payload.referralGuidance.verifiedCenterGuidanceEn)}</p>
-  <ol>${stepsList}</ol>
+  <p lang="hi"><small>${escapeHtml(payload.readinessScopeNoteHi)}</small></p>
+
+  <section>
+    <h2>Confirmed Details (Self-Reported by Citizen)</h2>
+    <table>
+      <thead><tr><th style="width:34%">Detail</th><th style="width:32%">Value</th><th style="width:34%">Verification Status</th></tr></thead>
+      <tbody>${factRows || '<tr><td colspan="3">No confirmed details recorded yet.</td></tr>'}</tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Document Readiness Checklist</h2>
+    <table>
+      <thead><tr><th style="width:32%">Requirement</th><th style="width:20%">Status</th><th style="width:22%">Basis</th><th style="width:26%">Reference</th></tr></thead>
+      <tbody>${checklistRows}</tbody>
+    </table>
+  </section>
+
+  ${
+    payload.citations.length > 0
+      ? `<section>
+    <h2>${isDemo ? 'Demo Reference Sources' : 'Approved Reference Sources'}</h2>
+    <table>
+      <thead><tr><th style="width:26%">Document &amp; Version</th><th style="width:20%">Section</th><th style="width:36%">Excerpt</th><th style="width:18%">Classification</th></tr></thead>
+      <tbody>${citationRows}</tbody>
+    </table>
+  </section>`
+      : ''
+  }
+
+  <section>
+    <h2>Next Steps (Not an Official Submission)</h2>
+    <p>${escapeHtml(payload.referralGuidance.verifiedCenterGuidanceEn)}</p>
+    <p lang="hi"><small>${escapeHtml(payload.referralGuidance.verifiedCenterGuidanceHi)}</small></p>
+    <ol>${stepsList}</ol>
+  </section>
 </body>
 </html>`;
 }

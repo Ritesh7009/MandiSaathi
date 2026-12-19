@@ -27,11 +27,11 @@ interface ReadinessChecklistPanelProps {
 }
 
 const STAGE_STEPS: Array<{ stage: WorkflowStage; en: string; hi: string; pa: string }> = [
-  { stage: 'INTENT_IDENTIFICATION', en: 'Understand Need', hi: 'उद्देश्य पहचान', pa: 'ਲੋੜ ਪਛਾਣ' },
-  { stage: 'INFO_COLLECTION', en: 'Share Details', hi: 'जानकारी दें', pa: 'ਵੇਰਵਾ ਦਿਓ' },
-  { stage: 'REQUIREMENT_EVALUATION', en: 'Check Documents', hi: 'दस्तावेज़ जांच', pa: 'ਦਸਤਾਵੇਜ਼ ਜਾਂਚ' },
-  { stage: 'USER_CONFIRMATION', en: 'Review & Confirm', hi: 'समीक्षा एवं पुष्टि', pa: 'ਸਮੀਖਿਆ ਅਤੇ ਪੁਸ਼ਟੀ' },
-  { stage: 'CASE_FILE_GENERATED', en: 'Summary Ready', hi: 'सारांश तैयार', pa: 'ਸਾਰ ਤਿਆਰ' },
+  { stage: 'INTENT_IDENTIFICATION', en: 'Your Need', hi: 'आपकी ज़रूरत', pa: 'ਤੁਹਾਡੀ ਲੋੜ' },
+  { stage: 'INFO_COLLECTION', en: 'Your Details', hi: 'आपके विवरण', pa: 'ਤੁਹਾਡੇ ਵੇਰਵੇ' },
+  { stage: 'REQUIREMENT_EVALUATION', en: 'Documents', hi: 'दस्तावेज़', pa: 'ਦਸਤਾਵੇਜ਼' },
+  { stage: 'USER_CONFIRMATION', en: 'Review', hi: 'समीक्षा', pa: 'ਸਮੀਖਿਆ' },
+  { stage: 'CASE_FILE_GENERATED', en: 'Summary', hi: 'सारांश', pa: 'ਸਾਰ' },
 ];
 
 export function formatFriendlyReadinessLabel(status: ReadinessStatus, lang: string): string {
@@ -81,13 +81,17 @@ export const ReadinessChecklistPanel: React.FC<ReadinessChecklistPanelProps> = (
   const { language } = useLanguage();
   const [editingSlotKey, setEditingSlotKey] = useState<string | null>(null);
   const [editValue, setEditValue] = useState<string>('');
-  const [factsOpen, setFactsOpen] = useState(true);
+  const [factsOpen, setFactsOpen] = useState(Object.keys(session.collectedFacts).length > 0);
   const [checklistOpen, setChecklistOpen] = useState(true);
   const [citationsOpen, setCitationsOpen] = useState(false);
 
   const summary = session.readinessSummary;
+  const isDemoPack = session.packScope === 'DEVELOPMENT_DEMO';
   const latestCitations: SourceCitationDto[] =
     session.turns.length > 0 ? session.turns[session.turns.length - 1]?.citations || [] : [];
+  const docVersionMap = new Map(
+    (session.sourceDocVersions || []).map((d) => [d.sourceId, d.version]),
+  );
 
   const copy =
     language === 'hi'
@@ -108,7 +112,8 @@ export const ReadinessChecklistPanel: React.FC<ReadinessChecklistPanelProps> = (
           notRequiredLabel: 'आवश्यक नहीं',
           notRecordedYet: 'अभी बताया नहीं गया',
           honestScopeTitle: 'यह आपकी बताई जानकारी पर आधारित तैयारी सूची है — आधिकारिक सरकारी स्वीकृति नहीं।',
-          citationsBtn: 'आधिकारिक स्रोत व नियम उद्धरण देखें',
+          citationsBtn: isDemoPack ? 'डेमो संदर्भ स्रोत देखें' : 'स्वीकृत संदर्भ स्रोत देखें',
+          sourceClassification: isDemoPack ? 'डेमो संदर्भ (गैर-आधिकारिक)' : 'आयोजक-स्वीकृत संदर्भ',
           noCitations: 'सवाल पूछने या उत्तर भेजने पर संबंधित दस्तावेज़ उद्धरण यहाँ दिखेंगे।',
           yesLabel: 'हाँ',
           noLabel: 'नहीं',
@@ -131,7 +136,8 @@ export const ReadinessChecklistPanel: React.FC<ReadinessChecklistPanelProps> = (
           notRequiredLabel: 'ਲੋੜੀਂਦਾ ਨਹੀਂ',
           notRecordedYet: 'ਹਾਲੇ ਦੱਸਿਆ ਨਹੀਂ ਗਿਆ',
           honestScopeTitle: 'ਇਹ ਤੁਹਾਡੇ ਦੱਸੇ ਵੇਰਵਿਆਂ ਤੇ ਆਧਾਰਿਤ ਤਿਆਰੀ ਸੂਚੀ ਹੈ — ਸਰਕਾਰੀ ਪ੍ਰਵਾਨਗੀ ਨਹੀਂ।',
-          citationsBtn: 'ਸਰੋਤ ਦਸਤਾਵੇਜ਼ ਅਤੇ ਨਿਯਮ ਵੇਖੋ',
+          citationsBtn: isDemoPack ? 'ਡੈਮੋ ਹਵਾਲਾ ਸਰੋਤ ਵੇਖੋ' : 'ਪ੍ਰਵਾਨਿਤ ਹਵਾਲਾ ਸਰੋਤ ਵੇਖੋ',
+          sourceClassification: isDemoPack ? 'ਡੈਮੋ ਹਵਾਲਾ (ਗੈਰ-ਸਰਕਾਰੀ)' : 'ਪ੍ਰਵਾਨਿਤ ਹਵਾਲਾ',
           noCitations: 'ਗੱਲਬਾਤ ਸ਼ੁਰੂ ਕਰਨ ਤੇ ਸਬੰਧਤ ਦਸਤਾਵੇਜ਼ ਹਵਾਲੇ ਇੱਥੇ ਦਿਸਣਗੇ।',
           yesLabel: 'ਹਾਂ',
           noLabel: 'ਨਹੀਂ',
@@ -147,14 +153,15 @@ export const ReadinessChecklistPanel: React.FC<ReadinessChecklistPanelProps> = (
           saveBtn: 'Save',
           cancelBtn: 'Cancel',
           checklistHeading: 'Required Documents & Why They Matter',
-          availableLabel: 'Available',
+          availableLabel: 'Available (self-reported)',
           stillNeededLabel: 'Still needed',
           clarificationLabel: 'Needs clarification',
           notRequiredLabel: 'Not required',
           notRecordedYet: 'Not shared yet',
           honestScopeTitle: 'Preparation summary based on your answers — not an official government approval.',
-          citationsBtn: 'View Official Source Passages',
-          noCitations: 'Send a message or question to view exact source passages.',
+          citationsBtn: isDemoPack ? 'View Demo Reference Sources' : 'View Approved Reference Sources',
+          sourceClassification: isDemoPack ? 'Demo Reference (Non-Official)' : 'Organizer-Approved Reference',
+          noCitations: 'Send a message or question to view exact reference passages.',
           yesLabel: 'Yes',
           noLabel: 'No',
         };
@@ -211,12 +218,26 @@ export const ReadinessChecklistPanel: React.FC<ReadinessChecklistPanelProps> = (
   const formatFactValue = (val: string | number | boolean): string => {
     if (typeof val === 'boolean') return val ? copy.yesLabel : copy.noLabel;
     if (val === 'OWNER') {
-      return language === 'hi' ? 'अपनी ज़मीन (मालिक)' : language === 'pa' ? 'ਆਪਣੀ ਜ਼ਮੀਨ (ਮਾਲਕ)' : 'Own land';
+      return language === 'hi' ? 'मेरी अपनी ज़मीन' : language === 'pa' ? 'ਮੇਰੀ ਆਪਣੀ ਜ਼ਮੀਨ' : 'My own land';
     }
     if (val === 'TENANT_LEASE') {
-      return language === 'hi' ? 'ठेके / पट्टे की ज़मीन' : language === 'pa' ? 'ਠੇਕੇ / ਪੱਟੇ ਦੀ ਜ਼ਮੀਨ' : 'Leased / tenant land';
+      return language === 'hi'
+        ? 'किराए / ठेके की ज़मीन'
+        : language === 'pa'
+        ? 'ਕਿਰਾਏ / ਠੇਕੇ ਦੀ ਜ਼ਮੀਨ'
+        : 'Rented / leased land';
     }
-    return String(val);
+    if (val === 'SHARECROPPER') {
+      return language === 'hi'
+        ? 'बटाई की ज़मीन'
+        : language === 'pa'
+        ? 'ਬਟਾਈ ਦੀ ਜ਼ਮੀਨ'
+        : 'Sharecropped land';
+    }
+    if (val === 'UNSURE') {
+      return language === 'hi' ? 'स्पष्ट नहीं' : language === 'pa' ? 'ਪੱਕਾ ਨਹੀਂ' : "I'm not sure";
+    }
+    return String(val).replace(/_/g, ' ');
   };
 
   const stepNumber = formatFriendlyStageStep(session.currentStage);
@@ -229,7 +250,7 @@ export const ReadinessChecklistPanel: React.FC<ReadinessChecklistPanelProps> = (
 
   return (
     <div className="space-y-4" data-testid="readiness-checklist-panel">
-      {/* Friendly Step Progress */}
+      {/* Friendly Step Progress (Mobile progress bar + non-truncating desktop stepper) */}
       <section className="rounded-2xl border border-line bg-surface p-4 space-y-3 shadow-subtle">
         <div className="flex items-center justify-between gap-2 text-xs">
           <span className="font-semibold text-ink">{copy.stageHeading}</span>
@@ -238,14 +259,29 @@ export const ReadinessChecklistPanel: React.FC<ReadinessChecklistPanelProps> = (
           </span>
         </div>
 
-        <ol className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        {/* Mobile single-step summary + progress bar */}
+        <div className="sm:hidden space-y-2" data-testid="mobile-progress-bar">
+          <div className="text-sm font-semibold text-ink">
+            {stepNumber}. {stageLabel(STAGE_STEPS[Math.min(STAGE_STEPS.length - 1, Math.max(0, stepNumber - 1))]!)}
+          </div>
+          <div className="w-full h-2 rounded-full bg-surface-subtle overflow-hidden">
+            <div
+              className="h-full rounded-full bg-canopy transition-all duration-300"
+              style={{ width: `${Math.round((stepNumber / STAGE_STEPS.length) * 100)}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Tablet/Desktop readable 5-step grid (zero truncation) */}
+        <ol className="hidden sm:grid sm:grid-cols-5 gap-2">
           {STAGE_STEPS.map((step, idx) => {
             const isCurrent = stepNumber === idx + 1;
             const isDone = stepNumber > idx + 1;
             return (
               <li
                 key={step.stage}
-                className={`rounded-xl px-2.5 py-2 border text-xs transition-colors ${
+                aria-current={isCurrent ? 'step' : undefined}
+                className={`rounded-xl px-2 py-2 border text-xs leading-tight transition-colors ${
                   isCurrent
                     ? 'border-canopy bg-canopy-soft text-canopy dark:text-canopy-bright font-semibold'
                     : isDone
@@ -253,8 +289,8 @@ export const ReadinessChecklistPanel: React.FC<ReadinessChecklistPanelProps> = (
                     : 'border-line bg-surface-subtle/50 text-ink-muted'
                 }`}
               >
-                <span className="font-mono tnum text-[11px] block">0{idx + 1}</span>
-                <span className="block truncate">{stageLabel(step)}</span>
+                <span className="font-mono tnum text-[11px] block mb-0.5">{idx + 1}.</span>
+                <span className="block break-words">{stageLabel(step)}</span>
               </li>
             );
           })}
@@ -464,21 +500,30 @@ export const ReadinessChecklistPanel: React.FC<ReadinessChecklistPanelProps> = (
 
           {citationsOpen && (
             <div data-testid="citations-drawer-content" className="mt-2.5 space-y-2">
+              <div className="text-[11px] font-medium text-saffron-text px-1">
+                {copy.sourceClassification} · {session.knowledgePackVersion}
+              </div>
               {latestCitations.length === 0 ? (
                 <p className="text-xs text-ink-muted px-1">{copy.noCitations}</p>
               ) : (
-                latestCitations.map((c, idx) => (
-                  <div
-                    key={`${c.sourceId}-${idx}`}
-                    className="rounded-xl border border-line bg-canvas/50 p-3 space-y-1 text-xs"
-                  >
-                    <div className="font-semibold text-ink">{c.documentTitle}</div>
-                    <div className="text-[11px] text-ink-muted">
-                      {c.sourceId} · {c.pageOrSection}
+                latestCitations.map((c, idx) => {
+                  const docVer = docVersionMap.get(c.sourceId) || session.knowledgePackVersion;
+                  return (
+                    <div
+                      key={`${c.sourceId}-${idx}`}
+                      className="rounded-xl border border-line bg-canvas/50 p-3 space-y-1 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="font-semibold text-ink">{c.documentTitle}</span>
+                        <span className="text-[11px] text-ink-muted font-mono">v{docVer}</span>
+                      </div>
+                      <div className="text-[11px] text-ink-muted">
+                        {c.sourceId} · {c.pageOrSection} · {copy.sourceClassification}
+                      </div>
+                      <p className="text-ink-muted leading-relaxed">{c.relevantText}</p>
                     </div>
-                    <p className="text-ink-muted leading-relaxed">{c.relevantText}</p>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           )}

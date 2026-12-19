@@ -117,7 +117,34 @@ export const CaseFileAndReferralView: React.FC<CaseFileAndReferralViewProps> = (
           draftConflict:
             'Your session has progressed since this offline note was saved. Please review before sending.',
           privacyLinkLabel: 'Manage session privacy or erase data in Settings',
+          missingDetailsNote: (fieldLabel: string) =>
+            `Please complete your remaining detail before preparing the summary: ${fieldLabel}. You can also prepare a Helpdesk / CSC summary below.`,
+          reviewConfirmLabel: 'I have reviewed my details above and confirm they are accurate to the best of my knowledge.',
         };
+
+  const [reviewConfirmed, setReviewConfirmed] = useState(false);
+  const missingSlotLabel = session.nextPromptSlot
+    ? language === 'hi'
+      ? session.nextPromptSlot.labelHi
+      : language === 'pa' && session.nextPromptSlot.labelPa
+      ? session.nextPromptSlot.labelPa
+      : session.nextPromptSlot.labelEn
+    : null;
+  const isMissingCriticalFacts = Boolean(session.nextPromptSlot);
+  const missingDetailsMessage =
+    missingSlotLabel && language === 'hi'
+      ? `सारांश बनाने से पहले कृपया शेष जानकारी पूरी करें: ${missingSlotLabel}। अधूरी स्थिति में नीचे सहायता केंद्र सारांश उपलब्ध है।`
+      : missingSlotLabel && language === 'pa'
+      ? `ਸਾਰ ਬਣਾਉਣ ਤੋਂ ਪਹਿਲਾਂ ਕਿਰਪਾ ਕਰਕੇ ਬਾਕੀ ਜਾਣਕਾਰੀ ਭਰੋ: ${missingSlotLabel}।`
+      : missingSlotLabel
+      ? `Please complete your remaining detail before preparing the summary: ${missingSlotLabel}. You can also prepare a Helpdesk / CSC summary below.`
+      : '';
+  const confirmCheckboxLabel =
+    language === 'hi'
+      ? 'मैंने ऊपर दिए गए सभी विवरण जांच लिए हैं और मेरी जानकारी के अनुसार वे सही हैं।'
+      : language === 'pa'
+      ? 'ਮੈਂ ਉੱਪਰ ਦਿੱਤੇ ਸਾਰੇ ਵੇਰਵੇ ਜਾਂਚ ਲਏ ਹਨ ਅਤੇ ਮੇਰੀ ਜਾਣਕਾਰੀ ਅਨੁਸਾਰ ਇਹ ਸਹੀ ਹਨ।'
+      : 'I have reviewed my details above and confirm they are accurate to the best of my knowledge.';
 
   return (
     <div className="space-y-4">
@@ -126,18 +153,46 @@ export const CaseFileAndReferralView: React.FC<CaseFileAndReferralViewProps> = (
         data-testid="case-file-panel"
         className="rounded-2xl border border-line bg-surface p-4 sm:p-5 space-y-4 shadow-subtle"
       >
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="space-y-3">
           <h2 className="font-display font-semibold text-base text-ink inline-flex items-center gap-2">
             <FileText weight="duotone" className="w-5 h-5 text-canopy dark:text-canopy-bright shrink-0" />
             <span>{copy.caseTitle}</span>
           </h2>
+
+          {isMissingCriticalFacts ? (
+            <p
+              data-testid="missing-facts-gate-note"
+              className="rounded-xl border border-line bg-surface-subtle px-3.5 py-2.5 text-xs text-ink-muted leading-relaxed"
+            >
+              {missingDetailsMessage}
+            </p>
+          ) : (
+            !caseFile && (
+              <label className="flex items-start gap-2.5 rounded-xl border border-canopy/30 bg-canopy-soft/45 px-3.5 py-2.5 text-xs text-ink cursor-pointer">
+                <input
+                  type="checkbox"
+                  data-testid="review-confirm-checkbox"
+                  checked={reviewConfirmed}
+                  onChange={(e) => setReviewConfirmed(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-canopy shrink-0"
+                />
+                <span className="leading-relaxed">{confirmCheckboxLabel}</span>
+              </label>
+            )
+          )}
+
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               data-testid="generate-case-file-btn"
-              disabled={isSubmitting || !isOnline}
+              disabled={
+                isSubmitting ||
+                !isOnline ||
+                isMissingCriticalFacts ||
+                (!caseFile && !reviewConfirmed)
+              }
               onClick={() => void onGenerateCaseFile()}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-canopy hover:brightness-110 text-white text-xs sm:text-sm font-semibold transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-canopy hover:brightness-110 text-white text-xs sm:text-sm font-semibold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
             >
               {caseFile ? copy.regenerateBtn : copy.generateBtn}
             </button>

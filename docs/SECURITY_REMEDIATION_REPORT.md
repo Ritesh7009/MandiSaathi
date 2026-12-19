@@ -1,32 +1,34 @@
 # MandiSaathi — Security & Privacy Remediation Report
 
-## 1. Speech & Conversational Input Integrity
+## 1. Dependency Reproducibility & CI Hardening (P0)
 
-- **Server-Issued Voice Drafts (`DRF-*`)**: `POST /api/v1/service/sessions/:id/turns/voice` performs transient in-RAM Gnani AI STT (never persisting raw audio to disk, database, or logs), scrubs sensitive digits (Aadhaar, PAN, IFSC, phone/account numbers), and issues a short-lived, single-use `draftId`.
-- **Anti-Spoofing Binding**: `POST /api/v1/service/sessions/:id/turns/message` ignores any client-submitted `providerConfidence` and binds `VOICE_STT` input provenance + authentic confidence strictly to a valid, unconsumed `draftId` belonging to the active session. Expired, replayed, or forged `draftId` values fail cleanly with `400 INVALID_VOICE_DRAFT`.
-
----
-
-## 2. Session Isolation, Caching & Request Hardening
-
-- **Private Response Headers**: All `/api/v1/service/sessions`, `/api/v1/service/cases`, and `/api/v1/service/admin` endpoints attach `Cache-Control: no-store, no-cache, must-revalidate, private`, `Pragma: no-cache`, and `Expires: 0`.
-- **Service Worker Exclusion (`frontend/public/sw.js`)**: All Citizen Service Navigator private, case, knowledge, and admin endpoints are explicitly bypassed (`never cached`) by the PWA service worker.
-- **Schema Validation & Sanitized Error Handling**: Request bodies are validated via Zod (`ConfirmedTurnBodySchema`, `PatchFactsBodySchema`, `ConfirmBodySchema`, `EscalateBodySchema`, `CreateSessionBodySchema`). Route errors propagate through `asyncHandler` into a global JSON error handler that converts malformed JSON payloads to `400 INVALID_JSON` without leaking stack traces.
-- **Rate Limiting**: Per-session turn throttling (`25` turns/window via `perSessionTurnRateLimiter`) and IP voice rate limiting protect all conversational, escalation, and admin endpoints.
+- **Root Cause**: Incomplete `package-lock.json` lacked optional `@napi-rs/canvas` platform variants, breaking `npm ci` in Linux GitHub Actions.
+- **Fix**: Regenerated `/package-lock.json` via `npm install --package-lock-only --no-audit --no-fund` (Node 22.24.0, npm 10.9.9) and hardened `/Dockerfile` to run strict `COPY package.json package-lock.json ./` and `RUN npm ci` with no fallback installs. Clean-directory `npm ci --dry-run` exited `0` (`added 903 packages in 1s`).
 
 ---
 
-## 3. Workflow Integrity & Concurrency Safety
+## 2. Mandatory Concurrency & Idempotency Enforcement (P0)
 
-- **Optimistic Version Locks (`409 VERSION_CONFLICT`)**: Every state transition (`turns/message`, `patchFacts`, `confirm`, `escalate`) verifies `expectedVersion === session.version` inside database transactions (`CONCURRENT_MODIFICATION` -> `409`).
-- **Idempotency Keys**: `Idempotency-Key` headers deduplicate retries and reject conflicting payload reuse with `409 IDEMPOTENCY_CONFLICT`.
-- **Strict Stage Gating**: Premature Case File generation before `USER_CONFIRMATION` (or with missing/ambiguous required checklist items) is blocked server-side (`400`/`409`).
+- **Files Modified**: `server/routes/serviceRoutes.ts`, `server/services/serviceOrchestrator.ts`, `frontend/src/services/serviceApi.ts`, `tests/servicePhase5ApiAndSecurity.test.ts`, `tests/serviceFinalStabilization.test.ts`.
+- **Server Gates Verified Live (19 Dec 2026)**:
+  - `Idempotency-Key` header (6–128 chars) is **mandatory** on `turns/message`, `facts`, `confirm`, and `escalate` (`400 IDEMPOTENCY_KEY_REQUIRED`).
+  - `expectedVersion` (integer >= 1) is **mandatory** on all 4 mutating routes (`400 VERSION_REQUIRED`).
+  - Expired idempotency records replace cleanly via `onConflictDoUpdate` (`setWhere: lte(expiresAt, new Date())`).
+  - Concurrent mutation races replay exact idempotent matches if the same key won; distinct keys receive `409 VERSION_CONFLICT` with a fresh snapshot; payload mismatch on an existing key returns `409 IDEMPOTENCY_CONFLICT`.
+  - Confirmed live against `http://127.0.0.1:3000`: missing `Idempotency-Key` -> `400 IDEMPOTENCY_KEY_REQUIRED`, missing `expectedVersion` -> `400 VERSION_REQUIRED`, cleanup `DELETE` -> `200`.
 
 ---
 
-## 4. Claim Verification Hardening (`claimVerificationService.ts`)
+## 3. Persistent Gemini Budget Ledger (P0)
 
-Generated grounded replies undergo deterministic post-verification against retrieved approved chunks:
-- Strips prompt-injection directives (`ignore previous instructions`, `system:`, etc.).
-- Verifies verbatim anchor presence, numeric & date preservation (`MSP`, quintal rates, exact dates), and modality preservation (`mandatory/must/required` vs `optional`).
-- Rejects polarity inversions (missing `"not"`/`"no"` negations), detects omitted conditional clauses (`when`, `unless`, `if`, `subject to`), and flags conflicting passages so citizens never receive fabricated approvals.
+- **Files Modified**: `src/db/schema.ts`, `drizzle/0001_abnormal_hydra.sql`, `server/services/aiUsageLedgerService.ts`, `server/integrations/geminiClient.ts`, `server/routes/serviceRoutes.ts`, `server/app.ts`.
+- Added `service_ai_usage_ledger` (15 columns, 2 indexes) in Cloud SQL PostgreSQL with atomic `pg_advisory_xact_lock` reservation/reconciliation, UTC rollover, and SHA-256 `accountScope` isolation.
+- Migration check passed (`2 SQL migration file(s) inspected, 0 unapproved destructive statements`).
+
+---
+
+## 4. Speech, Session Isolation & Grounding Controls
+
+- **Server-Issued Voice Drafts (`DRF-*`)**: Transient in-RAM Gnani AI STT scrubs Aadhaar/PAN/IFSC/phone digits and binds `VOICE_STT` provenance strictly to single-use `draftId`.
+- **Private Headers & Service Worker Bypass**: `Cache-Control: no-store, no-cache, must-revalidate, private` on all session, case, and admin routes; bypassed in `frontend/public/sw.js`.
+- **Claim Verification (`claimVerificationService.ts`)**: Deterministic post-check strips prompt-injection directives and enforces verbatim anchor presence, numeric/date fidelity, negation polarity, modality, and conditional clauses.

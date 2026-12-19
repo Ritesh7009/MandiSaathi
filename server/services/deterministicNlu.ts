@@ -80,32 +80,70 @@ const CROP_ALIASES: Array<AliasRule & { keyword: string }> = [
 
 const OWNER_PATTERNS = [
   /\bowner\b/i,
-  /\bown\s+land\b/i,
-  /\bapni\s+zameen\b/i,
-  /\bkhud\s+ki\s+zameen\b/i,
+  /\bi\s+own\s+(?:the|this|my|our)?\s*(?:land|farm|field|plot)\b/i,
+  /\bwe\s+own\s+(?:the|this|my|our)?\s*(?:land|farm|field|plot)\b/i,
+  /\bmy\s+own\s+(?:land|farm|field|plot)\b/i,
+  /\bown\s+(?:land|farm|field)\b/i,
+  /\bland\s+is\s+(?:in\s+my\s+name|mine|owned\s+by\s+me)\b/i,
+  /\bapni\s+(?:zameen|zamin|jameen|kheti)\b/i,
+  /\bmeri\s+(?:khud\s+ki\s+|apni\s+)?(?:zameen|zamin|jameen)\b/i,
+  /\bkhud\s+ki\s+(?:zameen|zamin|jameen)\b/i,
+  /\b(?:main|mai)\s+apni\s+(?:zameen|zamin|jameen)\s+par\s+kheti\b/i,
   /\bjamabandi\b/i,
   /\bkhatauni\b/i,
-  /अपनी\s+जमीन/u,
-  /अपनी\s+ज़मीन/u,
-  /खुद\s+की\s+जमीन/u,
-  /स्वयं\s+की\s+भूमि/u,
+  /जमीन\s+मेरी\s+(?:अपनी\s+)?है/u,
+  /ज़मीन\s+मेरी\s+(?:अपनी\s+)?है/u,
+  /मेरी\s+(?:अपनी|खुद\s+की)\s*(?:जमीन|ज़मीन|भूमि)/u,
+  /अपनी\s+(?:जमीन|ज़मीन|भूमि)/u,
+  /खुद\s+की\s+(?:जमीन|ज़मीन|भूमि)/u,
+  /स्वयं\s+की\s+(?:भूमि|जमीन|ज़मीन)/u,
+  /मेरे\s+नाम\s+(?:पर\s+)?(?:जमीन|ज़मीन|भूमि)/u,
   /मालिक/u,
-  /ਆਪਣੀ\s+ਜ਼ਮੀਨ/u,
+  /ਮੇਰੀ\s+ਆਪਣੀ\s+(?:ਜ਼ਮੀਨ|ਜਮੀਨ)/u,
+  /ਆਪਣੀ\s+(?:ਜ਼ਮੀਨ|ਜਮੀਨ)/u,
+  /ਮੈਂ\s+ਆਪਣੀ\s+(?:ਜ਼ਮੀਨ|ਜਮੀਨ)/u,
+  /ਮੇਰੇ\s+ਨਾਂ\s+(?:ਤੇ|ਉੱਤੇ)\s+(?:ਜ਼ਮੀਨ|ਜਮੀਨ)/u,
+];
+
+const OWNER_NEGATION_PATTERNS = [
+  /\b(?:do\s+not|don't|dont|not)\s+own\s+(?:the|this|my)?\s*(?:land|farm|field)\b/i,
+  /\bnot\s+(?:my\s+)?own\s+land\b/i,
+  /\b(?:apni|khud\s+ki)\s+(?:zameen|zamin|jameen)\s+(?:nahi|nahin|nai)\b/i,
+  /(?:अपनी|मेरी)\s*(?:जमीन|ज़मीन)\s*नहीं/u,
+  /(?:जमीन|ज़मीन)\s*मेरी\s*नहीं/u,
+  /(?:ਆਪਣੀ|ਮੇਰੀ)\s*(?:ਜ਼ਮੀਨ|ਜਮੀਨ)\s*ਨਹੀਂ/u,
+];
+
+const FAMILY_OWNERSHIP_AMBIGUOUS_PATTERNS = [
+  /\b(?:belongs?|belonging)\s+to\s+(?:my|our)\s+(?:family|father|parents|grandfather|brother|uncle|relative|joint\s+family)\b/i,
+  /\b(?:family|ancestral|joint|father'?s?|parents'?|grandfather'?s?)\s+(?:land|farm|field|property)\b/i,
+  /\bin\s+my\s+(?:father'?s?|mother'?s?|brother'?s?|family'?s?|grandfather'?s?|parents'?)\s+name\b/i,
+  /\b(?:parivar|parivaar|pitaji|pita|bapu|ghar\s+walon|dada)\s+ki\s+(?:zameen|zamin|jameen)\b/i,
+  /(?:परिवार|पिताजी|पिता|दादा|भाई|खानदान|पुश्तैनी)\s*(?:की|के\s+नाम)?\s*(?:जमीन|ज़मीन|भूमि)/u,
+  /(?:जमीन|ज़मीन)\s*(?:मेरे\s+)?(?:परिवार|पिताजी|पिता|दादा|भाई)\s*(?:की|के\s+नाम)/u,
+  /(?:ਪਰਿਵਾਰ|ਪਿਤਾ(?:\s*ਜੀ)?|ਦਾਦਾ(?:\s*ਜੀ)?|ਭਰਾ)\s*(?:ਦੀ|ਦੇ\s+ਨਾਂ)\s*(?:ਜ਼ਮੀਨ|ਜਮੀਨ)/u,
 ];
 
 const TENANT_PATTERNS = [
   /\btenant\b/i,
-  /\blease\b/i,
+  /\blease[d]?\b/i,
+  /\brent(?:ed|al)?\s+(?:land|farm|field)\b/i,
+  /\bshare\s*crop(?:per|ping)?\b/i,
   /\bthek[ae]\b/i,
   /\bbatai\b/i,
   /\bkiray[ae]\b/i,
+  /\b(?:zameen|zamin|jameen)\s+(?:theke|kiraye|batai)\s+par\b/i,
+  /(?:जमीन|ज़मीन)\s*(?:किराये|किराए|ठेके|बटाई|पट्टे)\s*पर/u,
   /किराये/u,
+  /किराए/u,
   /ठेके/u,
   /ठेका/u,
   /बटाई/u,
   /पट्टे/u,
   /ਠੇਕੇ/u,
   /ਪੱਟੇ/u,
+  /ਬਟਾਈ/u,
+  /ਕਿਰਾਏ/u,
 ];
 
 const YES_PATTERNS = [
@@ -193,11 +231,13 @@ export function tryDeterministicNlu(input: {
   journey: JourneyConfig;
   expectedNextSlot: IntakeSlotConfig | null;
 }): DeterministicNluResult {
-  const text = input.redactedUserText.trim();
+  const text = input.redactedUserText.normalize('NFC').trim();
   const detectedLang = detectLanguageScript(text, input.language);
   const allowedKeys = new Set(input.journey.intakeSlots.map((s) => s.slotKey));
 
   const extractedSlots: Record<string, string | number | boolean | null> = {};
+  let ambiguityDetected = false;
+  let ambiguityReason: string | null = null;
 
   // Detect out-of-scope first when not mentioning any service slots
   const isOutOfScope =
@@ -285,18 +325,61 @@ export function tryDeterministicNlu(input: {
     }
   }
 
-  // Extract Cultivator Type (do not treat "owner consent" / "landowner consent" phrases as OWNER cultivation)
+  // Extract Cultivator Type (never auto-confirm OWNER from negated phrases, consent phrases, or ambiguous family ownership)
   if (allowedKeys.has('cultivatorType')) {
     const textWithoutConsentPhrase = text
       .replace(/\b(?:land)?owner(?:'s)?\s+consent/gi, ' ')
       .replace(/मालिक\s+का\s+सहमति/gu, ' ')
       .replace(/ਜ਼ਮੀਨ\s+ਮਾਲਕ\s+ਦਾ\s+ਸਹਿਮਤੀ/gu, ' ');
-    const isOwner = OWNER_PATTERNS.some((p) => p.test(textWithoutConsentPhrase));
+    const isOwnerNegated = OWNER_NEGATION_PATTERNS.some((p) => p.test(textWithoutConsentPhrase));
+    const isFamilyAmbiguous = FAMILY_OWNERSHIP_AMBIGUOUS_PATTERNS.some((p) => p.test(text));
+    const isOwner = !isOwnerNegated && OWNER_PATTERNS.some((p) => p.test(textWithoutConsentPhrase));
     const isTenant = TENANT_PATTERNS.some((p) => p.test(text));
-    if (isOwner && !isTenant) {
+
+    if (isFamilyAmbiguous && !isTenant) {
+      // Do NOT auto-confirm legal OWNER when land belongs to family/parents/joint title
+      ambiguityDetected = true;
+      ambiguityReason =
+        detectedLang.startsWith('hi')
+          ? 'जमीन परिवार के नाम होने पर यह स्पष्ट नहीं है कि वर्तमान आवेदक के नाम कानूनी जमाबंदी/खतौनी है या पारिवारिक सहमति/पट्टा चाहिए। कृपया स्पष्ट चुनें।'
+          : detectedLang.startsWith('pa')
+          ? 'ਜ਼ਮੀਨ ਪਰਿਵਾਰ ਦੇ ਨਾਂ ਹੋਣ ਕਰਕੇ ਇਹ ਸਪੱਸ਼ਟ ਨਹੀਂ ਕਿ ਤੁਹਾਡੇ ਨਾਂ ਕਾਨੂੰਨੀ ਮਲਕੀਅਤ ਹੈ ਜਾਂ ਸਹਿਮਤੀ/ਠੇਕਾ ਲੋੜੀਂਦਾ ਹੈ। ਕਿਰਪਾ ਕਰਕੇ ਸਪੱਸ਼ਟ ਚੁਣੋ।'
+          : 'Because the land belongs to your family, we cannot assume legal ownership in your name. Please confirm whether the land record is in your own name or whether you cultivate under family consent / lease.';
+    } else if (isOwner && !isTenant) {
       extractedSlots.cultivatorType = 'OWNER';
     } else if (isTenant && !isOwner) {
       extractedSlots.cultivatorType = 'TENANT_LEASE';
+    } else if (isOwner && isTenant) {
+      ambiguityDetected = true;
+      ambiguityReason =
+        detectedLang.startsWith('hi')
+          ? 'आपने अपनी जमीन और किराए/ठेके दोनों का उल्लेख किया। कृपया मुख्य श्रेणी चुनें।'
+          : detectedLang.startsWith('pa')
+          ? 'ਤੁਸੀਂ ਆਪਣੀ ਅਤੇ ਠੇਕੇ ਵਾਲੀ ਦੋਵੇਂ ਜ਼ਮੀਨਾਂ ਦਾ ਜ਼ਿਕਰ ਕੀਤਾ। ਕਿਰਪਾ ਕਰਕੇ ਇੱਕ ਚੁਣੋ।'
+          : 'You mentioned both owned and rented/leased land. Please confirm which land applies to this registration.';
+    } else if (isOwnerNegated && !isTenant) {
+      ambiguityDetected = true;
+      ambiguityReason =
+        detectedLang.startsWith('hi')
+          ? 'क्या आप किराए/ठेके/बटाई की जमीन पर खेती करते हैं?'
+          : detectedLang.startsWith('pa')
+          ? 'ਕੀ ਤੁਸੀਂ ਠੇਕੇ ਜਾਂ ਕਿਰਾਏ ਦੀ ਜ਼ਮੀਨ ਉੱਤੇ ਖੇਤੀ ਕਰਦੇ ਹੋ?'
+          : 'Since the land is not in your own name, do you cultivate rented, leased, or sharecropped land?';
+    }
+  }
+
+  // Generic configurable enum matching for organizer-defined alternate journeys (zero hardcoding)
+  for (const slot of input.journey.intakeSlots) {
+    if (extractedSlots[slot.slotKey] !== undefined) continue;
+    if (slot.valueType === 'enum' && Array.isArray(slot.enumValues) && slot.slotKey !== 'cultivatorType') {
+      const lower = text.toLowerCase();
+      for (const val of slot.enumValues) {
+        const readable = val.replace(/[_-]+/g, ' ').toLowerCase();
+        if (readable.length >= 2 && new RegExp(`\\b${readable.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(lower)) {
+          extractedSlots[slot.slotKey] = val;
+          break;
+        }
+      }
     }
   }
 
@@ -385,6 +468,23 @@ export function tryDeterministicNlu(input: {
         englishSearchKeywords: keywords,
         ambiguityDetected: false,
         ambiguityReason: null,
+      },
+    };
+  }
+
+  if (ambiguityDetected) {
+    return {
+      matched: true,
+      sufficientWithoutLlm: true,
+      reason: 'Deterministic ambiguity guard triggered — explicit citizen clarification required.',
+      data: {
+        intentSupported: true,
+        intentCategory: isCorrection ? 'CORRECT_FACT' : 'START_OR_CONTINUE_JOURNEY',
+        detectedLanguageCode: detectedLang,
+        extractedSlots,
+        englishSearchKeywords: keywords,
+        ambiguityDetected: true,
+        ambiguityReason,
       },
     };
   }

@@ -728,7 +728,21 @@ export class ServiceOrchestrator {
         responseBodyJson: body,
         expiresAt,
       })
-      .onConflictDoNothing();
+      .onConflictDoUpdate({
+        target: [
+          serviceIdempotencyKeys.sessionId,
+          serviceIdempotencyKeys.idempotencyKey,
+          serviceIdempotencyKeys.endpoint,
+        ],
+        set: {
+          requestHash,
+          responseStatus: status,
+          responseBodyJson: body,
+          createdAt: new Date(),
+          expiresAt,
+        },
+        setWhere: lte(serviceIdempotencyKeys.expiresAt, new Date()),
+      });
   }
 
   /**
@@ -981,7 +995,7 @@ export class ServiceOrchestrator {
     let aiFallbackNotice: string | null = null;
 
     if (deterministic.sufficientWithoutLlm) {
-      recordDeterministicNluSkip();
+      await recordDeterministicNluSkip();
     } else {
       const nluRes = await this.gemini.extractCitizenTurn({
         redactedUserText: scrubbed.redactedText,
@@ -1081,7 +1095,7 @@ export class ServiceOrchestrator {
         const cached = cacheKey ? getCachedKnowledgeExplanation(cacheKey) : null;
 
         if (cached) {
-          recordKnowledgeCacheHit();
+          await recordKnowledgeCacheHit();
           claimVerifications = cached.claimVerifications;
           assistantMessage = cached.safeReplyText;
         } else {
@@ -1227,12 +1241,42 @@ export class ServiceOrchestrator {
         });
       } catch (err) {
         if (err instanceof Error && err.message === 'CONCURRENT_MODIFICATION') {
+          const retryIdem = await this.checkIdempotency(
+            session.id,
+            input.idempotencyKey,
+            'POST:/turns/message',
+            {
+              text: input.text,
+              language: input.language,
+              expectedVersion: input.expectedVersion,
+              confirmedByUser: input.confirmedByUser,
+            },
+          );
+          if (retryIdem.hit && !retryIdem.conflict) {
+            return {
+              ok: true,
+              status: retryIdem.status,
+              body: {
+                ...(retryIdem.body as unknown as {
+                  snapshot: ServiceSessionSnapshot;
+                  assistantReply: string;
+                  audioBase64: string | null;
+                  citations: SourceCitation[];
+                  claimVerifications: ClaimVerification[];
+                  redactionWarning: string | null;
+                  uncertaintyFlag: boolean;
+                }),
+                replayedFromIdempotency: true,
+              },
+            };
+          }
+          const fresh = await this.loadAuthorizedSession(input);
           return {
             ok: false,
             status: 409,
             code: 'VERSION_CONFLICT',
             message: 'Session was modified concurrently; please reload latest state.',
-            snapshot: await this.buildSnapshot(session),
+            snapshot: await this.buildSnapshot(fresh.ok ? fresh.session : session),
           };
         }
         throw err;
@@ -1436,12 +1480,30 @@ export class ServiceOrchestrator {
         });
       } catch (err) {
         if (err instanceof Error && err.message === 'CONCURRENT_MODIFICATION') {
+          const retryIdem = await this.checkIdempotency(
+            session.id,
+            input.idempotencyKey,
+            'PATCH:/facts',
+            {
+              updates: input.updates,
+              expectedVersion: input.expectedVersion,
+            },
+          );
+          if (retryIdem.hit && !retryIdem.conflict) {
+            return {
+              ok: true,
+              status: retryIdem.status,
+              snapshot: (retryIdem.body as { snapshot: ServiceSessionSnapshot }).snapshot,
+              replayedFromIdempotency: true,
+            };
+          }
+          const fresh = await this.loadAuthorizedSession(input);
           return {
             ok: false,
             status: 409,
             code: 'VERSION_CONFLICT',
             message: 'Concurrent session modification detected while updating facts.',
-            snapshot: await this.buildSnapshot(session),
+            snapshot: await this.buildSnapshot(fresh.ok ? fresh.session : session),
           };
         }
         throw err;
@@ -1515,7 +1577,8 @@ export class ServiceOrchestrator {
         ok: false,
         status: 400,
         code: 'INCOMPLETE_INTAKE',
-        message: `Missing required facts before Case File generation: ${missing.map((m) => m.slotKey).join(', ')}`,
+        message: `Missing required facts before Case File generation: ${missing.map((m) => m.labelEn || m.slotKey).join(', ')}`,
+        snapshot: await this.buildSnapshot(session),
       };
     }
 
@@ -1528,6 +1591,7 @@ export class ServiceOrchestrator {
         status: 400,
         code: 'UNCONFIRMED_FACTS',
         message: `Unconfirmed conversational facts must be explicitly confirmed first: ${unconfirmedKeys.join(', ')}`,
+        snapshot: await this.buildSnapshot(session),
       };
     }
 
@@ -1635,12 +1699,23 @@ export class ServiceOrchestrator {
         });
       } catch (err) {
         if (err instanceof Error && err.message === 'CONCURRENT_MODIFICATION') {
+          const retryIdem = await this.checkIdempotency(
+            session.id,
+            input.idempotencyKey,
+            'POST:/confirm',
+            { expectedVersion: input.expectedVersion },
+          );
+          if (retryIdem.hit && !retryIdem.conflict) {
+            const b = retryIdem.body as { caseFile: CaseFileStructuredPayload; snapshot: ServiceSessionSnapshot };
+            return { ok: true, status: retryIdem.status, ...b, replayedFromIdempotency: true };
+          }
+          const fresh = await this.loadAuthorizedSession(input);
           return {
             ok: false,
             status: 409,
             code: 'VERSION_CONFLICT',
             message: 'Concurrent session modification detected while generating Case File.',
-            snapshot: await this.buildSnapshot(session),
+            snapshot: await this.buildSnapshot(fresh.ok ? fresh.session : session),
           };
         }
         throw err;
@@ -1800,12 +1875,27 @@ export class ServiceOrchestrator {
         });
       } catch (err) {
         if (err instanceof Error && err.message === 'CONCURRENT_MODIFICATION') {
+          const retryIdem = await this.checkIdempotency(
+            session.id,
+            input.idempotencyKey,
+            'POST:/escalate',
+            {
+              triggerReason: input.triggerReason,
+              citizenNote: input.citizenNote ?? null,
+              expectedVersion: input.expectedVersion,
+            },
+          );
+          if (retryIdem.hit && !retryIdem.conflict) {
+            const b = retryIdem.body as { referral: CitizenReferralSummary; snapshot: ServiceSessionSnapshot };
+            return { ok: true, status: retryIdem.status, ...b, replayedFromIdempotency: true };
+          }
+          const fresh = await this.loadAuthorizedSession(input);
           return {
             ok: false,
             status: 409,
             code: 'VERSION_CONFLICT',
             message: 'Concurrent session modification detected during escalation.',
-            snapshot: await this.buildSnapshot(session),
+            snapshot: await this.buildSnapshot(fresh.ok ? fresh.session : session),
           };
         }
         throw err;

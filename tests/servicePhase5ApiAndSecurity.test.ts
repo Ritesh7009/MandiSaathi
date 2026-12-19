@@ -123,11 +123,31 @@ describe('Phase 5 — Service Navigator REST API, Cookie Security, Concurrency &
     const cookie = (createRes.headers['set-cookie']?.[0] || '').split(';')[0]!;
     const sid = createRes.body.snapshot.sessionPublicId;
 
+    // Missing Idempotency-Key header rejected cleanly
+    const missingIdem = await request(app)
+      .post(`/api/v1/service/sessions/${sid}/confirm`)
+      .set('Cookie', [cookie])
+      .set('X-Requested-With', 'MandiSaathi')
+      .send({ expectedVersion: 1 });
+    expect(missingIdem.status).toBe(400);
+    expect(missingIdem.body.error).toBe('IDEMPOTENCY_KEY_REQUIRED');
+
+    // Missing expectedVersion rejected cleanly
+    const missingVer = await request(app)
+      .post(`/api/v1/service/sessions/${sid}/confirm`)
+      .set('Cookie', [cookie])
+      .set('X-Requested-With', 'MandiSaathi')
+      .set('Idempotency-Key', 'idem-missing-ver-1')
+      .send({});
+    expect(missingVer.status).toBe(400);
+    expect(missingVer.body.error).toBe('VERSION_REQUIRED');
+
     // Premature confirmation rejected before slots completed
     const prematureConfirm = await request(app)
       .post(`/api/v1/service/sessions/${sid}/confirm`)
       .set('Cookie', [cookie])
       .set('X-Requested-With', 'MandiSaathi')
+      .set('Idempotency-Key', 'idem-premature-confirm-1')
       .send({ expectedVersion: 1 });
     expect(prematureConfirm.status).toBe(400);
 
@@ -136,6 +156,7 @@ describe('Phase 5 — Service Navigator REST API, Cookie Security, Concurrency &
       .patch(`/api/v1/service/sessions/${sid}/facts`)
       .set('Cookie', [cookie])
       .set('X-Requested-With', 'MandiSaathi')
+      .set('Idempotency-Key', 'idem-fill-all-1')
       .send({
         expectedVersion: 1,
         updates: {
@@ -157,6 +178,7 @@ describe('Phase 5 — Service Navigator REST API, Cookie Security, Concurrency &
       .post(`/api/v1/service/sessions/${sid}/confirm`)
       .set('Cookie', [cookie])
       .set('X-Requested-With', 'MandiSaathi')
+      .set('Idempotency-Key', 'idem-confirm-final-1')
       .send({ expectedVersion: 2 });
     expect(confirmRes.status).toBe(201);
     const caseRef = confirmRes.body.caseFile.caseReference;
@@ -171,13 +193,16 @@ describe('Phase 5 — Service Navigator REST API, Cookie Security, Concurrency &
       .set('Cookie', [cookie]);
     expect(htmlRes.status).toBe(200);
     expect(htmlRes.text).toContain(caseRef);
+    expect(htmlRes.text).toContain('My own land');
+    expect(htmlRes.text).not.toContain('<td>OWNER</td>');
 
     // Escalation prepares honest CITIZEN_READY_REFERRAL_SUMMARY
     const escRes = await request(app)
       .post(`/api/v1/service/sessions/${sid}/escalate`)
       .set('Cookie', [cookie])
       .set('X-Requested-With', 'MandiSaathi')
-      .send({ reason: 'Need local helpdesk check' });
+      .set('Idempotency-Key', 'idem-escalate-1')
+      .send({ reason: 'Need local helpdesk check', expectedVersion: 3 });
     expect(escRes.status).toBe(201);
     expect(escRes.body.referral.referralType).toBe('CITIZEN_READY_REFERRAL_SUMMARY');
     expect(escRes.body.referral.externalSubmissionVerified).toBe(false);
@@ -212,6 +237,7 @@ describe('Phase 5 — Service Navigator REST API, Cookie Security, Concurrency &
       .post(`/api/v1/service/sessions/${sid}/turns/message`)
       .set('Cookie', [cookie])
       .set('X-Requested-With', 'MandiSaathi')
+      .set('Idempotency-Key', 'idem-forged-draft-1')
       .send({
         text: 'Mera Punjab mein gehu hai',
         language: 'hi',
@@ -227,6 +253,7 @@ describe('Phase 5 — Service Navigator REST API, Cookie Security, Concurrency &
       .post(`/api/v1/service/sessions/${sid}/turns/message`)
       .set('Cookie', [cookie])
       .set('X-Requested-With', 'MandiSaathi')
+      .set('Idempotency-Key', 'idem-valid-msg-1')
       .send({
         text: 'पंजाब लुधियाना में अपनी ज़मीन पर गेहूँ बेचना है',
         language: 'hi',

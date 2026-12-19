@@ -119,7 +119,7 @@ export function createApp() {
           allowDevDemoJourney: ENV.SERVICE_ALLOW_DEV_DEMO_JOURNEY,
           geminiNluConfigured: Boolean(ENV.GEMINI_API_KEY && ENV.GEMINI_NLU_MODEL),
           deterministicNluFallbackReady: true,
-          aiBudget: getGeminiBudgetStatus(),
+          aiBudget: await getGeminiBudgetStatus(),
         },
       },
     });
